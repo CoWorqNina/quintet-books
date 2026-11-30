@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { CARDS_PAYABLE } from "../../shared/accounts";
 import { REQUIRED_ACCOUNTS } from "../../shared/requiredAccounts";
 import type { Account, AppUser } from "../../shared/types";
 import { api } from "../lib/api";
@@ -7,7 +8,8 @@ export default function Accounts({ user }: { user: AppUser }) {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<false | string>(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const [showInactive, setShowInactive] = useState(false);
   const [version, setVersion] = useState(0);
   const isOwner = user.role === "Owner";
@@ -36,19 +38,6 @@ export default function Accounts({ user }: { user: AppUser }) {
   }, [accounts, filter, showInactive]);
   const hasChildren = (a: Account) => !!accounts?.some((x) => x.parentCode === a.code);
 
-  async function rename(a: Account) {
-    const name = prompt(`New name for ${a.code} ${a.name}:`, a.name)?.trim();
-    if (!name || name === a.name) return;
-    const reason = prompt(`Rename ${a.code} to "${name}"?\n\nReason (goes to the Judgment Log):`);
-    if (!reason?.trim()) return;
-    try {
-      await api(`/accounts/${a.code}/rename`, { method: "POST", body: JSON.stringify({ name, reason }) });
-      setVersion(version + 1);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Could not rename");
-    }
-  }
-
   async function remove(a: Account) {
     const reason = prompt(
       `Remove ${a.code} ${a.name} from the chart for good?\n\nThis only works if it has never been used. Accounts with history are deactivated instead.\n\nReason (goes to the Judgment Log):`,
@@ -70,11 +59,20 @@ export default function Accounts({ user }: { user: AppUser }) {
         <label className="inline">
           <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Show inactive
         </label>
-        {isOwner && <button onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add account"}</button>}
+        {isOwner && (
+          <>
+            <button className="secondary" onClick={() => setAdding(adding === "card" ? false : "card")}>
+              {adding === "card" ? "Close" : "Add credit card"}
+            </button>
+            <button onClick={() => setAdding(adding === "any" ? false : "any")}>{adding === "any" ? "Close" : "Add account"}</button>
+          </>
+        )}
       </div>
       {adding && accounts && (
         <AddAccount
+          key={adding}
           accounts={accounts}
+          card={adding === "card"}
           onDone={() => {
             setAdding(false);
             setVersion(version + 1);
@@ -100,9 +98,13 @@ export default function Accounts({ user }: { user: AppUser }) {
             </thead>
             <tbody>
               {shown.map((a) => (
-                <tr key={a.id} className={a.isHeader ? "header-row" : a.active ? "" : "inactive"}>
+                <Fragment key={a.id}>
+                <tr className={a.isHeader ? "header-row" : a.active ? "" : "inactive"}>
                   <td>{a.code}</td>
-                  <td>{a.name}</td>
+                  <td>
+                    {a.name}
+                    {a.description && <div className="muted small">{a.description}</div>}
+                  </td>
                   <td>{a.isHeader ? "" : a.type}</td>
                   <td>{a.book}</td>
                   <td>{a.profitCenterRule}</td>
@@ -111,8 +113,8 @@ export default function Accounts({ user }: { user: AppUser }) {
                   {isOwner && (
                     <td>
                       <span className="row-links">
-                        <button className="link" onClick={() => rename(a)}>
-                          Rename
+                        <button className="link" onClick={() => setEditing(editing === a.code ? null : a.code)}>
+                          Edit
                         </button>
                         {!a.isHeader && (
                           <button className="link" onClick={() => toggle(a)}>
@@ -128,6 +130,20 @@ export default function Accounts({ user }: { user: AppUser }) {
                     </td>
                   )}
                 </tr>
+                {editing === a.code && (
+                  <tr>
+                    <td colSpan={8}>
+                      <EditAccount
+                        account={a}
+                        onDone={(saved) => {
+                          setEditing(null);
+                          if (saved) setVersion(version + 1);
+                        }}
+                      />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -138,13 +154,19 @@ export default function Accounts({ user }: { user: AppUser }) {
 }
 
 /** New account under a header; it copies its settings from an account already under that header. */
-function AddAccount({ accounts, onDone }: { accounts: Account[]; onDone: () => void }) {
-  const headers = accounts.filter((a) => a.isHeader && accounts.some((x) => x.parentCode === a.code && !x.isHeader));
-  const [parentCode, setParentCode] = useState("");
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
+function AddAccount({ accounts, card = false, onDone }: { accounts: Account[]; card?: boolean; onDone: () => void }) {
+  const headers = accounts.filter((a) => a.isHeader && accounts.some((x) => x.parentCode === a.code && !x.isHeader) && (!card || CARDS_PAYABLE.includes(a.code)));
+  const nextCode = (parent: string) => {
+    const used = new Set(accounts.map((a) => a.code));
+    const kids = accounts.filter((a) => a.parentCode === parent).map((a) => Number(a.code));
+    for (let n = kids.length ? Math.max(...kids) + 1 : Number(parent) + 1; n < Number(parent) + 10; n++) if (!used.has(String(n))) return String(n);
+    return "";
+  };
+  const [parentCode, setParentCode] = useState(card ? "2190" : "");
+  const [code, setCode] = useState(card ? nextCode("2190") : "");
+  const [name, setName] = useState(card ? "Credit Card – CC " : "");
   const [description, setDescription] = useState("");
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(card ? "New card used for business purchases" : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const siblings = accounts.filter((a) => a.parentCode === parentCode && !a.isHeader);
@@ -163,9 +185,16 @@ function AddAccount({ accounts, onDone }: { accounts: Account[]; onDone: () => v
 
   return (
     <div className="card grid2">
+      {card && <h2 className="span2">Add a credit card or SPayLater account</h2>}
       <label>
         Goes under
-        <select value={parentCode} onChange={(e) => setParentCode(e.target.value)}>
+        <select
+          value={parentCode}
+          onChange={(e) => {
+            setParentCode(e.target.value);
+            if (card) setCode(nextCode(e.target.value));
+          }}
+        >
           <option value="">Choose…</option>
           {headers.map((h) => (
             <option key={h.code} value={h.code}>
@@ -184,7 +213,7 @@ function AddAccount({ accounts, onDone }: { accounts: Account[]; onDone: () => v
       </label>
       <label>
         Description
-        <input value={description} onChange={(e) => setDescription(e.target.value)} />
+        <input value={description} placeholder={card ? "e.g. statement due on the 20th" : ""} onChange={(e) => setDescription(e.target.value)} />
       </label>
       <label className="span2">
         Why it's needed (Judgment Log)
@@ -199,6 +228,55 @@ function AddAccount({ accounts, onDone }: { accounts: Account[]; onDone: () => v
       <button disabled={busy || !parentCode || !code || !name || !reason} onClick={save}>
         {busy ? "Adding…" : "Add account"}
       </button>
+    </div>
+  );
+}
+
+/** Change an account's name or description; the change and its reason go to the Judgment Log. */
+function EditAccount({ account, onDone }: { account: Account; onDone: (saved: boolean) => void }) {
+  const [name, setName] = useState(account.name);
+  const [description, setDescription] = useState(account.description ?? "");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changed = name.trim() !== account.name || description.trim() !== (account.description ?? "");
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/accounts/${account.code}/rename`, { method: "POST", body: JSON.stringify({ name, description, reason }) });
+      onDone(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="row-card grid2">
+      <label>
+        Name
+        <input value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label>
+        Description
+        <input value={description} onChange={(e) => setDescription(e.target.value)} />
+      </label>
+      <label className="span2">
+        Why (Judgment Log)
+        <input value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      <div className="span2 row-actions">
+        <button disabled={busy || !changed || !name.trim() || !reason.trim()} onClick={save}>
+          {busy ? "Saving…" : "Save"}
+        </button>
+        <button type="button" className="link" onClick={() => onDone(false)}>
+          Cancel
+        </button>
+        {error && <span className="error">{error}</span>}
+        <span className="muted small">Entries already posted show the new name too; the account code stays the same.</span>
+      </div>
     </div>
   );
 }
