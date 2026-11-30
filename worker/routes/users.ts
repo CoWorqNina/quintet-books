@@ -76,3 +76,33 @@ users.patch("/:id", async (c) => {
   dbError((await db.from("audit_log").insert({ user_id: me.id, action: "Change access", entity: "user", entity_id: id, details: columns(body) })).error);
   return c.json({ ok: true });
 });
+
+// Delete a login for good. Only someone who never did anything in the books can be deleted;
+// anyone with history keeps their record (their name stays on what they entered) and is
+// switched off with "Can sign in" instead.
+users.delete("/:id", async (c) => {
+  const me = c.get("user");
+  const id = c.req.param("id");
+  if (id === me.id) badRequest("You can't delete yourself.");
+  const db = serviceClient(c.env);
+  const { data: target, error: findError } = await db.from("app_users").select("id, email, full_name, role, active").eq("id", id).maybeSingle();
+  dbError(findError);
+  if (!target) badRequest("Unknown user.");
+  if (target.role === "Owner" && target.active) {
+    const { data: owners, error } = await db.from("app_users").select("id").eq("role", "Owner").eq("active", true);
+    dbError(error);
+    if ((owners ?? []).filter((o) => o.id !== id).length === 0) badRequest("At least one active Owner is needed.");
+  }
+  const { error } = await db.from("app_users").delete().eq("id", id);
+  if (error?.code === "23503") {
+    badRequest(`${target.full_name} has entries, reports or other history in the books, so the record has to stay. Untick "Can sign in" instead; they won't be able to log in.`);
+  }
+  dbError(error);
+  // Remove the login itself so the email can't sign in (or be invited again cleanly).
+  const { error: authError } = await db.auth.admin.deleteUser(id);
+  if (authError && !/not.?found/i.test(authError.message)) badRequest(`Removed from the app, but the login couldn't be deleted: ${authError.message}`);
+  dbError(
+    (await db.from("audit_log").insert({ user_id: me.id, action: "Delete", entity: "user", entity_id: id, details: { email: target.email, full_name: target.full_name, role: target.role } })).error,
+  );
+  return c.json({ ok: true });
+});

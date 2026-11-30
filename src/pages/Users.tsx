@@ -29,6 +29,16 @@ export default function Users({ user }: { user: AppUser }) {
   const { data, error, reload } = useLoad<UserRow[]>("/users");
   const [editing, setEditing] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
+  async function remove(u: UserRow) {
+    if (!confirm(`Delete ${u.fullName} (${u.email}) for good?\n\nThis only works if they never entered anything. Otherwise untick "Can sign in" to block them instead.`)) return;
+    try {
+      await api(`/users/${u.id}`, { method: "DELETE" });
+      reload();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Could not delete");
+    }
+  }
+
   return (
     <section>
       <div className="page-head">
@@ -70,9 +80,16 @@ export default function Users({ user }: { user: AppUser }) {
                   <td>{u.books.join(", ")}</td>
                   <td>{u.profitCenters.join(", ")}</td>
                   <td>
-                    <button className="link" onClick={() => setEditing(editing === u.id ? null : u.id)}>
-                      {editing === u.id ? "Close" : "Edit"}
-                    </button>
+                    <span className="row-links">
+                      <button className="link" onClick={() => setEditing(editing === u.id ? null : u.id)}>
+                        {editing === u.id ? "Close" : "Edit"}
+                      </button>
+                      {u.id !== user.id && (
+                        <button className="link danger" onClick={() => remove(u)}>
+                          Delete
+                        </button>
+                      )}
+                    </span>
                   </td>
                 </tr>,
                 editing === u.id && (
