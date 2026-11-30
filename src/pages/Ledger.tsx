@@ -1,3 +1,4 @@
+import { AccountSearch } from "../components/SearchSelect";
 import { useMemo } from "react";
 import { Link, NavLink, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
 import { monthEnd, type TrialBalanceRow } from "../../shared/ledger";
@@ -179,14 +180,7 @@ function GeneralLedger() {
     <>
       <div className="page-head">
         <h1>{view === "t" ? "T-account" : "General ledger"}</h1>
-        <select value={account} onChange={(e) => setAccount(e.target.value)}>
-          <option value="">Choose an account…</option>
-          {postable.map((a) => (
-            <option key={a.code} value={a.code}>
-              {a.code} {a.name}
-            </option>
-          ))}
-        </select>
+        <AccountSearch accounts={postable} value={account} onChange={setAccount} placeholder="Type code or any words of the account…" />
         <BookSelect value={book} onChange={setBook} />
         {view === "t" ? (
           <input

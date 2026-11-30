@@ -1,3 +1,4 @@
+import { AccountSearch } from "../components/SearchSelect";
 import { categoryOfCountLine, isInventoriedCogs, isInventoryCategory } from "../../shared/inventory";
 import { useState } from "react";
 import { Link, NavLink, Route, Routes } from "react-router-dom";
@@ -372,14 +373,7 @@ function CountForm({ period, location, user, onSaved }: { period: string; locati
                   <input value={l.item} disabled={locked} onChange={(e) => set(i, { item: e.target.value })} />
                 </td>
                 <td>
-                  <select value={l.account} disabled={locked} onChange={(e) => set(i, { account: e.target.value })}>
-                    <option value="">Choose…</option>
-                    {ingredients.map((a) => (
-                      <option key={a.code} value={a.code}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
+                  <AccountSearch accounts={ingredients} value={l.account} disabled={locked} showCode={false} placeholder="Type category…" onChange={(code) => set(i, { account: code })} />
                 </td>
                 <td>
                   <input value={l.unit} disabled={locked} onChange={(e) => set(i, { unit: e.target.value })} size={5} />

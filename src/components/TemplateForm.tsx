@@ -1,3 +1,4 @@
+import { AccountSearch } from "./SearchSelect";
 import { accountMatches, needsQuantity } from "../../shared/accounts";
 import { todayManila } from "../lib/data";
 import type { Attachment } from "../../shared/entries";
@@ -302,22 +303,13 @@ function Control({
     case "account": {
       const fctx = f.book ? { book: f.book, profitCenter: f.book === "Commissary" ? ("GGC" as const) : ctx.profitCenter } : ctx;
       const options = accountList.filter((a) => accountMatches(f.filter ?? "postable", a, fctx));
-      const groups = [...new Set(options.map((a) => a.statementLine))];
       return (
-        <select value={String(v ?? "")} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{options.length ? "Choose account…" : "No accounts available"}</option>
-          {groups.map((g) => (
-            <optgroup key={g} label={g}>
-              {options
-                .filter((a) => a.statementLine === g)
-                .map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {a.code} {a.name}
-                  </option>
-                ))}
-            </optgroup>
-          ))}
-        </select>
+        <AccountSearch
+          accounts={options}
+          value={String(v ?? "")}
+          onChange={onChange}
+          placeholder={options.length ? "Type code or any words of the account…" : "No accounts available"}
+        />
       );
     }
     case "party": {

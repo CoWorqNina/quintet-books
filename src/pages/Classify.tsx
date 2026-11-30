@@ -1,3 +1,4 @@
+import { AccountSearch } from "../components/SearchSelect";
 import { useMemo, useState } from "react";
 import { ACCOUNTS } from "../../shared/accounts";
 import { buildClassification, type ClassifyLine } from "../../shared/manual";
@@ -93,14 +94,7 @@ function ClassifyForm({ entry, accounts, accountList, onDone }: { entry: Journal
           <div key={i} className="grid2">
             <label>
               Account
-              <select value={l.account} onChange={(e) => set(i, { account: e.target.value })}>
-                <option value="">Choose…</option>
-                {usable.map((x) => (
-                  <option key={x.code} value={x.code}>
-                    {x.code} {x.name}
-                  </option>
-                ))}
-              </select>
+              <AccountSearch accounts={usable} value={l.account} onChange={(code) => set(i, { account: code })} />
             </label>
             <label>
               Amount

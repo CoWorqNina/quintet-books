@@ -1,3 +1,4 @@
+import { AccountSearch } from "./SearchSelect";
 import { useState } from "react";
 import { isExpenseAccount } from "../../shared/accounts";
 import type { Attachment } from "../../shared/entries";
@@ -67,23 +68,7 @@ export function ExpenseAccountSelect({
       (a.profitCenterRule !== "The Nest" || profitCenter === "The Nest") &&
       (a.profitCenterRule !== "GGC" || profitCenter === "GGC"),
   );
-  const groups = [...new Set(options.map((a) => a.statementLine))];
-  return (
-    <select value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Choose expense line…</option>
-      {groups.map((g) => (
-        <optgroup key={g} label={g}>
-          {options
-            .filter((a) => a.statementLine === g)
-            .map((a) => (
-              <option key={a.code} value={a.code}>
-                {a.code} {a.name}
-              </option>
-            ))}
-        </optgroup>
-      ))}
-    </select>
-  );
+  return <AccountSearch accounts={options} value={value ?? ""} onChange={onChange} placeholder="Type any words of the expense…" />;
 }
 
 /** Shrinks photos to at most 1600 px and re-encodes as JPEG so uploads stay small. */

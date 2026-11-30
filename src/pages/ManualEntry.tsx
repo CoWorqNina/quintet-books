@@ -1,3 +1,4 @@
+import { AccountSearch } from "../components/SearchSelect";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { GO_LIVE_DATE } from "../../shared/config";
@@ -136,14 +137,7 @@ export default function ManualEntry({ user, opening = false }: { user: AppUser; 
                 return (
                   <tr key={i}>
                     <td>
-                      <select value={l.account} onChange={(e) => set(i, { account: e.target.value })}>
-                        <option value="">Choose…</option>
-                        {usable.map((x) => (
-                          <option key={x.code} value={x.code}>
-                            {x.code} {x.name}
-                          </option>
-                        ))}
-                      </select>
+                      <AccountSearch accounts={usable} value={l.account} onChange={(code) => set(i, { account: code })} />
                     </td>
                     <td>
                       <input type="number" step="0.01" min="0" value={l.debit ?? ""} onChange={(e) => set(i, { debit: e.target.value, credit: e.target.value ? "" : l.credit })} />
