@@ -12,7 +12,7 @@ import { logJudgment } from "../judgment";
 export const parties = new Hono<AppContext>();
 
 const CAN_ADD: Record<Party["type"], Role[]> = {
-  Supplier: ["Owner", "Accountant", "Supervisor", "Commissary In-charge", "Partner"],
+  Supplier: ["Owner", "Accountant", "Supervisor", "Admin", "Commissary In-charge", "Partner"],
   Employee: ["Owner", "Accountant"],
   Owner: ["Owner"],
   Lender: ["Owner", "Accountant"],
@@ -23,7 +23,7 @@ const CAN_ADD: Record<Party["type"], Role[]> = {
 parties.get("/", async (c) => {
   const user = c.get("user");
   const type = c.req.query("type");
-  const all = c.req.query("all") === "1" && ["Owner", "Accountant", "Supervisor", "Commissary In-charge"].includes(user.role);
+  const all = c.req.query("all") === "1" && ["Owner", "Accountant", "Supervisor", "Admin", "Commissary In-charge"].includes(user.role);
   const list = (await getParties(c.env)).filter((p) => (all || p.active) && (!type || p.type === type));
   return c.json(list);
 });

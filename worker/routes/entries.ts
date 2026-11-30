@@ -1,10 +1,10 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { toDbEntry } from "../../shared/entries";
-import { type Field, getTemplate, type Row, type Values } from "../../shared/templates";
-import type { JournalEntry } from "../../shared/types";
+import { canUseTemplate, type Field, getTemplate, type Row, SUPERVISOR_APPROVES, type Values } from "../../shared/templates";
+import type { AppUser, JournalEntry } from "../../shared/types";
 import type { Book } from "../../shared/types";
-import { checkEntryDate, isOwner, scopeQuery, seesEverything } from "../access";
+import { approvesEntries, checkEntryDate, isOwner, scopeQuery, seesEverything } from "../access";
 import { getAccounts } from "../airtable";
 import { badRequest, dbError, forbidden } from "../db";
 import type { AppContext } from "../env";
@@ -21,7 +21,7 @@ entries.post("/", async (c) => {
   const body = await c.req.json<{ template: number; book?: Book; profitCenter: "GGC" | "The Nest"; values: Values }>();
   const template = getTemplate(Number(body.template));
   if (!template) badRequest("Unknown transaction type.");
-  if (!template.roles.includes(user.role)) forbidden(`Your role can't enter ${template.name}.`);
+  if (!canUseTemplate(template, user.role)) forbidden(`Your role can't enter ${template.name}.`);
   const book = template.twoBook ? "Store" : (body.book ?? template.books[0]);
   if (!template.books.includes(book)) badRequest(`${template.name} can't be entered in the ${book} book.`);
 
@@ -84,20 +84,18 @@ entries.get("/", async (c) => {
   return c.json(await withReversals(db, (data ?? []).map((r) => toJournalEntry(r, accountMap, names)) as JournalEntry[]));
 });
 
-// Approval queue: Submitted entries by other people (nobody approves their own).
+// Approval queue: Submitted entries by other people (nobody approves their own). Supervisors see
+// only the expense and payable entries they may approve, in their books, standing on their own.
 entries.get("/approvals", async (c) => {
   const user = c.get("user");
-  if (!isOwner(user)) forbidden("Only owners approve entries.");
+  if (!approvesEntries(user)) forbidden("Only owners and supervisors approve entries.");
   const db = serviceClient(c.env);
+  let query = db.from("entries").select(ENTRY_SELECT).eq("status", "Submitted").neq("created_by", user.id);
+  if (!isOwner(user)) {
+    query = query.eq("kind", "Template").in("transaction_type", SUPERVISOR_APPROVES).in("book", user.books).is("group_id", null);
+  }
   const [{ data, error }, accounts, names] = await Promise.all([
-    db
-      .from("entries")
-      .select(ENTRY_SELECT)
-      .eq("status", "Submitted")
-      .neq("created_by", user.id)
-      .order("entry_date")
-      .order("id")
-      .limit(500),
+    query.order("entry_date").order("id").limit(500),
     getAccounts(c.env),
     getUserNames(db),
   ]);
@@ -108,10 +106,11 @@ entries.get("/approvals", async (c) => {
 
 entries.post("/approve", async (c) => {
   const user = c.get("user");
-  if (!isOwner(user)) forbidden("Only owners approve entries.");
+  if (!approvesEntries(user)) forbidden("Only owners and supervisors approve entries.");
   const { ids } = await c.req.json<{ ids: number[] }>();
   if (!Array.isArray(ids) || !ids.length) badRequest("Choose entries to approve.");
   const db = serviceClient(c.env);
+  if (!isOwner(user)) await checkSupervisorMay(db, user, ids, "approve");
   if (ids.length > 1) {
     // Batch approval is only for routine template entries; the rest are approved one by one.
     const { data, error } = await db.from("entries").select("id, kind, transaction_type, unsupported").in("id", ids);
@@ -126,7 +125,8 @@ entries.post("/approve", async (c) => {
 
 entries.post("/:id/reject", async (c) => {
   const user = c.get("user");
-  if (!isOwner(user)) forbidden("Only owners reject entries.");
+  if (!approvesEntries(user)) forbidden("Only owners and supervisors reject entries.");
+  if (!isOwner(user)) await checkSupervisorMay(serviceClient(c.env), user, [Number(c.req.param("id"))], "reject");
   const { reason } = await c.req.json<{ reason?: string }>();
   if (!reason?.trim()) badRequest("Give a reason for rejecting.");
   dbError(
@@ -179,7 +179,7 @@ entries.put("/:id{[0-9]+}", async (c) => {
   const form = row.form as { template: number; book: Book; profitCenter: "GGC" | "The Nest" } | null;
   const template = form && row.kind === "Template" ? getTemplate(form.template) : undefined;
   if (!form || !template) badRequest("This entry has no saved form to edit; cancel it and enter it again.");
-  if (!template.roles.includes(user.role)) forbidden(`Your role can't enter ${template.name}.`);
+  if (!canUseTemplate(template, user.role)) forbidden(`Your role can't enter ${template.name}.`);
   if (row.group_id) {
     const { count } = await db.from("entries").select("id", { count: "exact", head: true }).eq("group_id", row.group_id);
     if ((count ?? 0) > 1) badRequest("This entry posts to both books; cancel it and enter it again.");
@@ -197,3 +197,20 @@ entries.put("/:id{[0-9]+}", async (c) => {
   dbError((await db.from("entries").update({ form: { ...form, values } }).eq("id", id)).error);
   return c.json({ ok: true });
 });
+
+/** A Supervisor acts only on standalone expense and payable entries in their books, made by someone else. */
+async function checkSupervisorMay(db: ReturnType<typeof serviceClient>, user: AppUser, ids: number[], verb: string) {
+  const { data, error } = await db.from("entries").select("id, kind, transaction_type, book, group_id, created_by").in("id", ids);
+  dbError(error);
+  const rows = data ?? [];
+  if (rows.length !== new Set(ids).size) badRequest("Unknown entry.");
+  const not = rows.filter(
+    (r) =>
+      r.kind !== "Template" ||
+      !SUPERVISOR_APPROVES.includes(r.transaction_type) ||
+      !user.books.includes(r.book) ||
+      r.group_id !== null ||
+      r.created_by === user.id,
+  );
+  if (not.length) forbidden(`Entries ${not.map((r) => r.id).join(", ")} need an Owner to ${verb} them (Supervisors ${verb} expenses and payables made by others).`);
+}

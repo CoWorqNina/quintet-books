@@ -8,7 +8,10 @@ const peso = (c: number) => formatPeso(c);
 const short = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** Everything owed, by when it falls due, against cash on hand: for planning payments. */
-export function Payables({ canPay = true }: { canPay?: boolean }) {
+export function Payables({ forms, canReschedule = true }: { forms?: number[]; canReschedule?: boolean }) {
+  // The forms this user may fill in (all when not given); payment links show only for those.
+  const may = (n: number) => !forms || forms.includes(n);
+  const canPay = may(44);
   const { data, error } = useLoad<PayablesSummary>("/payables");
   const [kinds, setKinds] = useState<Set<PayableKind>>(new Set(PAYABLE_KINDS.map((k) => k.kind)));
   const [open, setOpen] = useState<Set<string>>(new Set(["overdue", "week"]));
@@ -185,10 +188,10 @@ export function Payables({ canPay = true }: { canPay?: boolean }) {
                           </td>
                           <td className="num">{peso(toPay(i))}</td>
                           <td>
-                            {canPay && i.pay && toPay(i) > 0 && (
+                            {i.pay && may(i.pay.template) && toPay(i) > 0 && (
                               <span className="row-links">
                                 <Link to={payLink(i)}>Pay</Link>
-                                {i.key.startsWith("bill:") && <Link to={rescheduleLink(i)}>Reschedule</Link>}
+                                {canReschedule && i.key.startsWith("bill:") && <Link to={rescheduleLink(i)}>Reschedule</Link>}
                               </span>
                             )}
                           </td>

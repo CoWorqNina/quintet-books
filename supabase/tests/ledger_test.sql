@@ -56,7 +56,7 @@ select pg_temp.expect_error($$select create_entries('00000000-0000-0000-0000-000
   'entries_reason_required');
 
 -- Approval rules
-select pg_temp.expect_error(format('select approve_entries(%L, %L)', :sup, :'e1'::bigint[]), 'Only an active Owner');
+select pg_temp.expect_error(format('select approve_entries(%L, %L)', :sup, :'e1'::bigint[]), 'only an Owner can approve');
 select create_entries(:nina, '[{"kind":"Free-form","book":"Store","entry_date":"2026-11-03","reason":"test",
   "lines":[{"account_code":"1140","debit":50},{"account_code":"1110","credit":50}]}]') as e2 \gset
 select pg_temp.expect_error(format('select approve_entries(%L, %L)', :nina, :'e2'::bigint[]), 'entries_no_self_approval');

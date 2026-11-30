@@ -20,6 +20,10 @@ export function checkProfitCenter(user: AppUser, pc: ProfitCenter | string) {
 }
 
 export const isOwner = (u: AppUser) => u.role === "Owner";
+/** Owners approve everything; Supervisors approve expense and payable entries (SUPERVISOR_APPROVES). */
+export const approvesEntries = (u: AppUser) => u.role === "Owner" || u.role === "Supervisor";
+/** Sub-ledgers and the payables list: the books' viewers plus Supervisors and Admins (who pay and enter bills). */
+export const viewsSubLedgers = (u: AppUser) => viewsBooks(u) || u.role === "Supervisor" || u.role === "Admin";
 export const seesEverything = (u: AppUser) => u.role === "Owner" || u.role === "Accountant";
 /** Read-only access to the books and reports: Owners, the Accountant, and Partners (owners who don't post). */
 export const viewsBooks = (u: AppUser) => seesEverything(u) || u.role === "Partner";

@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { ACCOUNTS } from "../../shared/accounts";
 import { toDbEntry } from "../../shared/entries";
 import { buildClassification, buildManualEntry, type ClassifyLine, loanParties, type ManualInput, OPENING_DATE } from "../../shared/manual";
-import { getTemplate, type Values } from "../../shared/templates";
+import { canUseTemplate, getTemplate, type Values } from "../../shared/templates";
 import type { AppUser, Book } from "../../shared/types";
 import { checkEntryDate, isOwner, seesEverything, todayManila } from "../access";
 import { getAccounts, getParties } from "../airtable";
@@ -78,7 +78,7 @@ adjustments.post("/:id{[0-9]+}/reverse", async (c) => {
     const form = original.form as { template: number; book: Book; profitCenter: "GGC" | "The Nest" } | null;
     const template = getTemplate(original.transaction_type ?? 0);
     if (!form || !template) badRequest("This entry has no saved form to correct.");
-    if (!template.roles.includes(user.role)) forbidden(`Your role can't enter ${template.name}.`);
+    if (!canUseTemplate(template, user.role)) forbidden(`Your role can't enter ${template.name}.`);
     const values = cleanValues(template.fields, body.values);
     checkEntryDate(String(values.date ?? ""));
     const ctx = await templateContext(c.env, user, template, form.book, form.profitCenter);

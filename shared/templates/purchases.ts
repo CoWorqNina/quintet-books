@@ -210,7 +210,7 @@ export const supplierPayment: Template = {
   number: 14,
   name: "Supplier Payment",
   group: "Purchases",
-  roles: OWNERS_ACCOUNTANT,
+  roles: [...OWNERS_ACCOUNTANT, "Supervisor"],
   books: ALL_BOOKS,
   batchApproval: true,
   fields: [
@@ -334,7 +334,7 @@ export const personalFundPurchase: Template = {
   number: 17,
   name: "Personal-Fund Purchase",
   group: "Purchases",
-  roles: [...OWNERS_ACCOUNTANT, "Partner"],
+  roles: [...OWNERS_ACCOUNTANT, "Supervisor", "Partner"],
   books: ALL_BOOKS,
   batchApproval: true,
   fields: [
@@ -378,7 +378,7 @@ export const reimbursementPaid: Template = {
   number: 18,
   name: "Card, SPayLater or Reimbursement Payment",
   group: "Purchases",
-  roles: OWNERS_ACCOUNTANT,
+  roles: [...OWNERS_ACCOUNTANT, "Supervisor"],
   books: ALL_BOOKS,
   batchApproval: true,
   fields: [

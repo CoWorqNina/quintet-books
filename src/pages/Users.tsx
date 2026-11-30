@@ -13,12 +13,13 @@ interface UserRow {
   active: boolean;
 }
 
-const ROLES: Role[] = ["Owner", "Partner", "Accountant", "Supervisor", "Staff", "Commissary In-charge"];
+const ROLES: Role[] = ["Owner", "Partner", "Accountant", "Supervisor", "Admin", "Staff", "Commissary In-charge"];
 const ROLE_HELP: Record<Role, string> = {
   Owner: "Everything, including approvals, closing months and managing users",
   Partner: "An owner who submits expenses and payables and views the books and reports; can't approve or change the books",
   Accountant: "All entries, ledger, statements and month-end; can't approve",
-  Supervisor: "Daily reports, deposits and entries for their store; inventory counts",
+  Supervisor: "Daily reports, deposits and entries for their store; inventory counts; enters and approves expenses and payables (not their own)",
+  Admin: "Enters any form and daily reports for approval; sees sub-ledgers and payables; can't approve",
   Staff: "Daily reports and their own entries",
   "Commissary In-charge": "Commissary entries, billings and counts",
 };

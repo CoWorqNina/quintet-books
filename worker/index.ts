@@ -51,14 +51,14 @@ app.get("/loans", async (c) => c.json(await getLoans(serviceClient(c.env))));
 // Unpaid supplier invoices, card / SPayLater charges and reimbursements, for payments that tick them off.
 app.get("/open-bills", async (c) => {
   const user = c.get("user");
-  if (!["Owner", "Accountant"].includes(user.role)) forbidden();
+  if (!["Owner", "Accountant", "Supervisor", "Admin"].includes(user.role)) forbidden();
   return c.json(await loadOpenBills(c.env, todayManila()));
 });
 
 // Unpaid loan installments, for a combined payment (#44).
 app.get("/due-installments", async (c) => {
   const user = c.get("user");
-  if (!["Owner", "Accountant"].includes(user.role)) forbidden();
+  if (!["Owner", "Accountant", "Supervisor", "Admin"].includes(user.role)) forbidden();
   return c.json(await getDueInstallments(serviceClient(c.env)));
 });
 

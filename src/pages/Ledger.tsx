@@ -13,7 +13,16 @@ export const peso = (cents: number) => formatPeso(cents);
 export const side = (cents: number) => (cents === 0 ? "—" : `${formatPeso(Math.abs(cents))} ${cents > 0 ? "Dr" : "Cr"}`);
 
 /** Accounting cycle views: trial balance, general ledger / T-accounts, sub-ledgers, supplier costs. */
-export default function Ledger() {
+export default function Ledger({ subOnly = false }: { subOnly?: boolean }) {
+  // Supervisors and Admins: the sub-ledgers only.
+  if (subOnly)
+    return (
+      <section>
+        <Routes>
+          <Route path="*" element={<SubLedgers />} />
+        </Routes>
+      </section>
+    );
   return (
     <section>
       <nav className="tabs">

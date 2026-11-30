@@ -40,7 +40,7 @@ export const combinedPayment: Template = {
   number: 44,
   name: "Combined Payment (several payables, one transfer)",
   group: "Purchases",
-  roles: OWNERS_ACCOUNTANT,
+  roles: [...OWNERS_ACCOUNTANT, "Supervisor"],
   books: ALL_BOOKS,
   batchApproval: true,
   fields: [

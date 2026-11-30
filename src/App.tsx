@@ -70,6 +70,10 @@ export default function App() {
   // Partners (owners who don't post) see the books and reports, read-only.
   const canView = isBooks || user.role === "Partner";
   const canCount = user.role === "Supervisor" || user.role === "Commissary In-charge";
+  // Supervisors approve expenses and payables; they and Admins see the payables and sub-ledgers.
+  const canApprove = isOwner || user.role === "Supervisor";
+  const seesSubLedgers = canView || user.role === "Supervisor" || user.role === "Admin";
+  const myForms = templatesFor(user.role, user.books).map((t) => t.number);
 
   return (
     <div className="shell">
@@ -84,13 +88,13 @@ export default function App() {
           </NavLink>
           {canReport && <NavLink to="/daily-reports">Daily reports</NavLink>}
           {canEnter && <NavLink to="/entries/new">New entry</NavLink>}
-          {isOwner && <NavLink to="/approvals">Approvals</NavLink>}
+          {canApprove && <NavLink to="/approvals">Approvals</NavLink>}
           <NavLink to="/journal">Journal</NavLink>
           {canView && <NavLink to="/cash">Cash Register</NavLink>}
-          {canView && <NavLink to="/payables">Payables</NavLink>}
+          {seesSubLedgers && <NavLink to="/payables">Payables</NavLink>}
           {canView && <NavLink to="/report">Report</NavLink>}
           {canView && <NavLink to="/statements">Statements</NavLink>}
-          {canView && <NavLink to="/ledger">Ledger</NavLink>}
+          {canView ? <NavLink to="/ledger">Ledger</NavLink> : seesSubLedgers && <NavLink to="/ledger/sub">Sub-ledgers</NavLink>}
           {(isBooks || canCount) && <NavLink to={isBooks ? "/month-end" : "/month-end/inventory"}>Month-end</NavLink>}
           {isBooks && <NavLink to="/classify">For classification</NavLink>}
           {isBooks && <NavLink to="/entries/manual">Special entry</NavLink>}
@@ -114,7 +118,7 @@ export default function App() {
           {canEnter && <Route path="/entries/new" element={<NewEntry user={user} />} />}
           {canEnter && <Route path="/entries/:id/edit" element={<EditEntry user={user} />} />}
           {canReport && <Route path="/daily-reports/:id/edit" element={<EditDailyReport user={user} />} />}
-          {isOwner && <Route path="/approvals" element={<Approvals />} />}
+          {canApprove && <Route path="/approvals" element={<Approvals />} />}
           <Route path="/journal" element={<Journal user={user} />} />
           <Route path="/parties" element={<Parties user={user} />} />
           <Route path="/accounts" element={<Accounts user={user} />} />
@@ -124,7 +128,8 @@ export default function App() {
           {isBooks && <Route path="/classify" element={<Classify user={user} />} />}
           {isBooks && <Route path="/registers" element={<Registers user={user} />} />}
           {canView && <Route path="/ledger/*" element={<Ledger />} />}
-          {canView && <Route path="/payables" element={<Payables canPay={isBooks} />} />}
+          {!canView && seesSubLedgers && <Route path="/ledger/*" element={<Ledger subOnly />} />}
+          {seesSubLedgers && <Route path="/payables" element={<Payables forms={myForms} canReschedule={myForms.includes(45)} />} />}
           {canView && <Route path="/cash" element={<CashReceivables />} />}
           {canView && <Route path="/statements/*" element={<Statements />} />}
           {canView && <Route path="/report" element={<ManagementReport />} />}

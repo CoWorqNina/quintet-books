@@ -113,9 +113,20 @@ export const TEMPLATE_NAMES: Record<number, string> = {
   45: "Reschedule a Payable",
 };
 
-export const DAILY_REPORT_ROLES: Role[] = ["Owner", "Accountant", "Supervisor", "Staff"];
+export const DAILY_REPORT_ROLES: Role[] = ["Owner", "Accountant", "Supervisor", "Admin", "Staff"];
+
+/**
+ * Expense and payable entries a Supervisor may approve (never their own; any store in their books).
+ * Kept in step with supervisor_approvable() in 0014_supervisor_approvals_admin.sql.
+ */
+export const SUPERVISOR_APPROVES = [11, 12, 13, 14, 16, 17, 18, 30, 44];
+
+/** Admins enter any form for approval; everyone else the forms listing their role. */
+export function canUseTemplate(t: { roles: Role[] }, role: Role): boolean {
+  return role === "Admin" || t.roles.includes(role);
+}
 
 /** Templates this role can use in at least one of their books. */
 export function templatesFor(role: Role, books: string[]): Template[] {
-  return TEMPLATES.filter((t) => t.roles.includes(role) && t.books.some((b) => books.includes(b)));
+  return TEMPLATES.filter((t) => canUseTemplate(t, role) && t.books.some((b) => books.includes(b)));
 }
