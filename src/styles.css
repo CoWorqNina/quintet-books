@@ -186,3 +186,5 @@ table.movements td:first-child { white-space: nowrap; } table.movements td:nth-c
 .search-select .option { padding: 0.35rem 0.75rem; cursor: pointer; font-size: 0.95rem; }
 .search-select .option.active { background: #fff3cc; }
 .search-select .option.chosen { font-weight: 600; }
+.search-select .option.disabled { color: var(--muted); cursor: default; }
+.search-select .clear { position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); font-size: 1.1rem; text-decoration: none; }

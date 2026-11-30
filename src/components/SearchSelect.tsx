@@ -31,21 +31,25 @@ export function SearchSelect({
   options,
   placeholder = "Type to search…",
   disabled = false,
+  clearable = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   options: SearchOption[];
   placeholder?: string;
   disabled?: boolean;
+  /** Shows an × to empty an optional choice. */
+  clearable?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
   const selected = options.find((o) => o.value === value);
-  const shown = useMemo(() => options.filter((o) => !o.disabled && matches(o, query)), [options, query]);
+  const shown = useMemo(() => options.filter((o) => matches(o, query)), [options, query]);
 
   function pick(o: SearchOption) {
+    if (o.disabled) return;
     onChange(o.value);
     setOpen(false);
     setQuery("");
@@ -91,6 +95,11 @@ export function SearchSelect({
           } else if (e.key === "Escape") setOpen(false);
         }}
       />
+      {clearable && value && !open && !disabled && (
+        <button type="button" className="link clear" aria-label="Clear" onClick={() => onChange("")}>
+          ×
+        </button>
+      )}
       {open && (
         <ul ref={listRef} role="listbox">
           {shown.length === 0 && <li className="muted">No match</li>}
@@ -104,7 +113,7 @@ export function SearchSelect({
                   data-i={i}
                   role="option"
                   aria-selected={i === active}
-                  className={`option${i === active ? " active" : ""}${o.value === value ? " chosen" : ""}`}
+                  className={`option${i === active ? " active" : ""}${o.value === value ? " chosen" : ""}${o.disabled ? " disabled" : ""}`}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     pick(o);

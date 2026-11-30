@@ -1,4 +1,4 @@
-import { AccountSearch } from "./SearchSelect";
+import { AccountSearch, SearchSelect } from "./SearchSelect";
 import { accountMatches, needsQuantity } from "../../shared/accounts";
 import { todayManila } from "../lib/data";
 import type { Attachment } from "../../shared/entries";
@@ -314,16 +314,15 @@ function Control({
     }
     case "party": {
       const options = parties.filter((p) => p.type === f.partyType && p.active);
+      const kind = f.partyType?.toLowerCase();
       return (
-        <select value={String(v ?? "")} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{options.length ? `Choose ${f.partyType?.toLowerCase()}…` : `No ${f.partyType?.toLowerCase()}s yet`}</option>
-          {options.map((p) => (
-            <option key={p.id} value={p.id} disabled={!p.approved}>
-              {p.name}
-              {p.approved ? "" : " (waiting for approval)"}
-            </option>
-          ))}
-        </select>
+        <SearchSelect
+          value={String(v ?? "")}
+          onChange={onChange}
+          options={options.map((p) => ({ value: p.id, label: p.approved ? p.name : `${p.name} (waiting for approval)`, disabled: !p.approved }))}
+          placeholder={options.length ? `Type any words of the ${kind}…` : `No ${kind}s yet`}
+          clearable={!f.required}
+        />
       );
     }
     case "product": {

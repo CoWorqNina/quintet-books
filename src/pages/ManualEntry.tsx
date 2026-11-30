@@ -1,4 +1,4 @@
-import { AccountSearch } from "../components/SearchSelect";
+import { AccountSearch, SearchSelect } from "../components/SearchSelect";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { GO_LIVE_DATE } from "../../shared/config";
@@ -158,14 +158,17 @@ export default function ManualEntry({ user, opening = false }: { user: AppUser; 
                       )}
                     </td>
                     <td>
-                      <select value={l.party ?? ""} onChange={(e) => set(i, { party: e.target.value })}>
-                        <option value="">{l.account === ACCRUED_INTEREST ? "Which loan?" : ""}</option>
-                        {(l.account === ACCRUED_INTEREST ? loans : people).map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {l.account === ACCRUED_INTEREST ? p.name : `${p.name} (${p.type})`}
-                          </option>
-                        ))}
-                      </select>
+                      <SearchSelect
+                        value={l.party ?? ""}
+                        onChange={(id) => set(i, { party: id })}
+                        clearable
+                        placeholder={l.account === ACCRUED_INTEREST ? "Which loan?" : "Type a name…"}
+                        options={
+                          l.account === ACCRUED_INTEREST
+                            ? loans.map((p) => ({ value: p.id, label: p.name }))
+                            : [...people].sort((x, y) => x.type.localeCompare(y.type)).map((p) => ({ value: p.id, label: p.name, group: p.type }))
+                        }
+                      />
                     </td>
                     <td>
                       <input value={l.memo ?? ""} onChange={(e) => set(i, { memo: e.target.value })} />
