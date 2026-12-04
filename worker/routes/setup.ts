@@ -21,7 +21,7 @@ export const setup = new Hono<AppContext>();
 setup.post("/accounts", async (c) => {
   const user = c.get("user");
   if (!isOwner(user)) forbidden("Only an Owner adds accounts.");
-  const body = await c.req.json<{ code?: string; name?: string; parentCode?: string; description?: string; reason?: string }>();
+  const body = await c.req.json<{ code?: string; name?: string; parentCode?: string; description?: string; reason?: string; statementDay?: number | null; dueDay?: number | null }>();
   const code = body.code?.trim() ?? "";
   const name = body.name?.trim() ?? "";
   if (!/^\d{4}$/.test(code)) badRequest("The account code is four digits.");
@@ -51,6 +51,8 @@ setup.post("/accounts", async (c) => {
     "Is Cash Account": sibling.isCashAccount,
     Active: true,
     Description: body.description?.trim() || undefined,
+    ...(body.statementDay ? { "Statement Day": body.statementDay } : {}),
+    ...(body.dueDay ? { "Due Day": body.dueDay } : {}),
   };
   await createRecords(c.env, TABLES.accounts, [fields]);
   clearCache("accounts:");
@@ -133,7 +135,8 @@ async function accountUses(env: AppContext["Bindings"], code: string): Promise<s
 setup.post("/accounts/:code/rename", async (c) => {
   const user = c.get("user");
   if (!isOwner(user)) forbidden("Only an Owner edits accounts.");
-  const { name: raw, description: rawDesc, reason } = await c.req.json<{ name?: string; description?: string; reason?: string }>();
+  const body = await c.req.json<{ name?: string; description?: string; reason?: string; statementDay?: number | null; dueDay?: number | null }>();
+  const { name: raw, description: rawDesc, reason } = body;
   const name = raw?.trim() ?? "";
   if (!name) badRequest("Enter the name.");
   if (!reason?.trim()) badRequest("Give a reason (it goes to the Judgment Log).");
@@ -143,7 +146,17 @@ setup.post("/accounts/:code/rename", async (c) => {
   const description = rawDesc === undefined ? undefined : rawDesc.trim();
   const renamed = name !== account.name;
   const described = description !== undefined && description !== (account.description ?? "");
-  if (!renamed && !described) badRequest("Nothing changed.");
+  const day = (v: number | null | undefined, label: string) => {
+    if (v === undefined) return undefined;
+    if (v === null) return null;
+    if (!Number.isInteger(v) || v < 1 || v > 31) badRequest(`${label} is a day of the month (1–31).`);
+    return v;
+  };
+  const statementDay = day(body.statementDay, "Statement day");
+  const dueDay = day(body.dueDay, "Due day");
+  const stmtChanged = statementDay !== undefined && statementDay !== (account.statementDay ?? null);
+  const dueChanged = dueDay !== undefined && dueDay !== (account.dueDay ?? null);
+  if (!renamed && !described && !stmtChanged && !dueChanged) badRequest("Nothing changed.");
   if (renamed) {
     const clash = accounts.find((a) => a.code !== account.code && a.name.toLowerCase() === name.toLowerCase());
     if (clash) badRequest(`${clash.code} is already named ${clash.name}.`);
@@ -153,6 +166,8 @@ setup.post("/accounts/:code/rename", async (c) => {
   await updateRecord<AccountFields>(c.env, TABLES.accounts, account.id, {
     ...(renamed ? { Name: name, ...(ownLine ? { "Statement Line": name } : {}) } : {}),
     ...(described ? { Description: description } : {}),
+    ...(stmtChanged ? { "Statement Day": statementDay } : {}),
+    ...(dueChanged ? { "Due Day": dueDay } : {}),
   });
   // Accounts grouped under a renamed header show under its new name too.
   if (renamed) {
@@ -164,6 +179,8 @@ setup.post("/accounts/:code/rename", async (c) => {
   const changes = [
     ...(renamed ? [`renamed from "${account.name}" to "${name}"`] : []),
     ...(described ? [`description changed to "${description}"`] : []),
+    ...(stmtChanged ? [`statement day set to ${statementDay ?? "none"}`] : []),
+    ...(dueChanged ? [`due day set to ${dueDay ?? "none"}`] : []),
   ];
   await logJudgment(c.env, {
     category: "Policy decision",

@@ -308,7 +308,7 @@ function Control({
           accounts={options}
           value={String(v ?? "")}
           onChange={onChange}
-          placeholder={options.length ? "Type code or any words of the account…" : "No accounts available"}
+          placeholder={options.length ? "Search account (code or words)…" : "No accounts available"}
         />
       );
     }
@@ -320,7 +320,7 @@ function Control({
           value={String(v ?? "")}
           onChange={onChange}
           options={options.map((p) => ({ value: p.id, label: p.approved ? p.name : `${p.name} (waiting for approval)`, disabled: !p.approved }))}
-          placeholder={options.length ? `Type any words of the ${kind}…` : `No ${kind}s yet`}
+          placeholder={options.length ? `Search ${kind}…` : `No ${kind}s yet`}
           clearable={!f.required}
         />
       );

@@ -189,7 +189,7 @@ function GeneralLedger() {
     <>
       <div className="page-head">
         <h1>{view === "t" ? "T-account" : "General ledger"}</h1>
-        <AccountSearch accounts={postable} value={account} onChange={setAccount} placeholder="Type code or any words of the account…" />
+        <AccountSearch accounts={postable} value={account} onChange={setAccount} placeholder="Search account (code or words)…" />
         <BookSelect value={book} onChange={setBook} />
         {view === "t" ? (
           <input

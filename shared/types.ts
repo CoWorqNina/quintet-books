@@ -42,6 +42,9 @@ export interface Account {
   isCashAccount: boolean;
   active: boolean;
   description: string | null;
+  /** Cards and SPayLater: day of the month the statement closes, and the payment due day. */
+  statementDay?: number | null;
+  dueDay?: number | null;
 }
 
 export interface Party {

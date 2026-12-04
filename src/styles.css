@@ -66,7 +66,7 @@ button.link.danger, .danger { color: var(--error); }
 .grid2, .grid3, .grid4 { display: grid; gap: 0.75rem; }
 .grid2 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .grid3 { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
-.grid4 { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); align-items: end; }
+.grid4 { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); align-items: end; }
 .span2 { grid-column: 1 / -1; }
 .card.grid2 { display: grid; }
 label.inline { flex-direction: row; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
@@ -174,7 +174,11 @@ table.movements td { white-space: normal; vertical-align: top; } table.movements
 table.movements td:first-child { white-space: nowrap; } table.movements td:nth-child(2) { min-width: 18rem; }
 
 /* Searchable dropdown (accounts): type any words, in any order */
-.search-select { position: relative; min-width: 16rem; }
+.search-select { position: relative; min-width: 0; }
+.page-head .search-select { min-width: 18rem; }
+/* Grid cells may shrink below their content, so inputs never spill into the next column. */
+.grid2 > *, .grid3 > *, .grid4 > * { min-width: 0; }
+.search-select input { text-overflow: ellipsis; }
 .search-select input { width: 100%; }
 .search-select ul {
   position: absolute; z-index: 20; left: 0; top: calc(100% + 2px); min-width: 100%; width: max-content; max-width: min(32rem, 92vw);

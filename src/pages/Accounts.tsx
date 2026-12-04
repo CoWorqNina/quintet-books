@@ -104,6 +104,12 @@ export default function Accounts({ user }: { user: AppUser }) {
                   <td>
                     {a.name}
                     {a.description && <div className="muted small">{a.description}</div>}
+                    {a.dueDay && (
+                      <div className="muted small">
+                        Due on the {a.dueDay}
+                        {a.statementDay ? ` · statement closes on the ${a.statementDay}` : ""}
+                      </div>
+                    )}
                   </td>
                   <td>{a.isHeader ? "" : a.type}</td>
                   <td>{a.book}</td>
@@ -167,6 +173,9 @@ function AddAccount({ accounts, card = false, onDone }: { accounts: Account[]; c
   const [name, setName] = useState(card ? "Credit Card – CC " : "");
   const [description, setDescription] = useState("");
   const [reason, setReason] = useState(card ? "New card used for business purchases" : "");
+  const [stmt, setStmt] = useState("");
+  const [due, setDue] = useState("");
+  const isCard = CARDS_PAYABLE.includes(parentCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const siblings = accounts.filter((a) => a.parentCode === parentCode && !a.isHeader);
@@ -175,7 +184,10 @@ function AddAccount({ accounts, card = false, onDone }: { accounts: Account[]; c
     setBusy(true);
     setError(null);
     try {
-      await api("/accounts", { method: "POST", body: JSON.stringify({ parentCode, code, name, description, reason }) });
+      await api("/accounts", {
+        method: "POST",
+        body: JSON.stringify({ parentCode, code, name, description, reason, ...(isCard ? { statementDay: stmt ? Number(stmt) : null, dueDay: due ? Number(due) : null } : {}) }),
+      });
       onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not add the account");
@@ -215,6 +227,7 @@ function AddAccount({ accounts, card = false, onDone }: { accounts: Account[]; c
         Description
         <input value={description} placeholder={card ? "e.g. statement due on the 20th" : ""} onChange={(e) => setDescription(e.target.value)} />
       </label>
+      {isCard && <CardDays stmt={stmt} due={due} setStmt={setStmt} setDue={setDue} />}
       <label className="span2">
         Why it's needed (Judgment Log)
         <input value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -236,16 +249,26 @@ function AddAccount({ accounts, card = false, onDone }: { accounts: Account[]; c
 function EditAccount({ account, onDone }: { account: Account; onDone: (saved: boolean) => void }) {
   const [name, setName] = useState(account.name);
   const [description, setDescription] = useState(account.description ?? "");
+  const [stmt, setStmt] = useState(account.statementDay ? String(account.statementDay) : "");
+  const [due, setDue] = useState(account.dueDay ? String(account.dueDay) : "");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const changed = name.trim() !== account.name || description.trim() !== (account.description ?? "");
+  const card = CARDS_PAYABLE.includes(account.parentCode ?? "");
+  const dayOf = (s: string) => (s.trim() ? Number(s) : null);
+  const changed =
+    name.trim() !== account.name ||
+    description.trim() !== (account.description ?? "") ||
+    (card && (dayOf(stmt) !== (account.statementDay ?? null) || dayOf(due) !== (account.dueDay ?? null)));
 
   async function save() {
     setBusy(true);
     setError(null);
     try {
-      await api(`/accounts/${account.code}/rename`, { method: "POST", body: JSON.stringify({ name, description, reason }) });
+      await api(`/accounts/${account.code}/rename`, {
+        method: "POST",
+        body: JSON.stringify({ name, description, reason, ...(card ? { statementDay: dayOf(stmt), dueDay: dayOf(due) } : {}) }),
+      });
       onDone(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save");
@@ -263,6 +286,7 @@ function EditAccount({ account, onDone }: { account: Account; onDone: (saved: bo
         Description
         <input value={description} onChange={(e) => setDescription(e.target.value)} />
       </label>
+      {card && <CardDays stmt={stmt} due={due} setStmt={setStmt} setDue={setDue} />}
       <label className="span2">
         Why (Judgment Log)
         <input value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -278,5 +302,23 @@ function EditAccount({ account, onDone }: { account: Account; onDone: (saved: bo
         <span className="muted small">Entries already posted show the new name too; the account code stays the same.</span>
       </div>
     </div>
+  );
+}
+
+/** Statement (cut-off) day and payment due day of a card or SPayLater: they set when its charges fall due. */
+function CardDays({ stmt, due, setStmt, setDue }: { stmt: string; due: string; setStmt: (v: string) => void; setDue: (v: string) => void }) {
+  return (
+    <>
+      <label>
+        Statement day (cut-off)
+        <input type="number" min={1} max={31} value={stmt} placeholder="e.g. 25" onChange={(e) => setStmt(e.target.value)} />
+        <small className="muted">Day of the month the statement closes. Leave blank if unknown (about 20 days before the due day is assumed).</small>
+      </label>
+      <label>
+        Due day
+        <input type="number" min={1} max={31} value={due} placeholder="e.g. 5" onChange={(e) => setDue(e.target.value)} />
+        <small className="muted">Charges are due on this day after their statement, and show by that date in Payables.</small>
+      </label>
+    </>
   );
 }

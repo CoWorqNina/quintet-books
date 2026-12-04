@@ -68,7 +68,7 @@ export function ExpenseAccountSelect({
       (a.profitCenterRule !== "The Nest" || profitCenter === "The Nest") &&
       (a.profitCenterRule !== "GGC" || profitCenter === "GGC"),
   );
-  return <AccountSearch accounts={options} value={value ?? ""} onChange={onChange} placeholder="Type any words of the expense…" />;
+  return <AccountSearch accounts={options} value={value ?? ""} onChange={onChange} placeholder="Search expense line…" />;
 }
 
 /** Shrinks photos to at most 1600 px and re-encodes as JPEG so uploads stay small. */

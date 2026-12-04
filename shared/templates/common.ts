@@ -1,7 +1,7 @@
 // Building blocks for the Section 7 templates. A template declares the fields the encoder fills
 // in and builds the entries from them; the encoder never picks debits or credits.
 
-import { accountMatches, type AccountFilter, needsQuantity, profitCenterAllowed } from "../accounts";
+import { accountMatches, type AccountFilter, isCardAccount, needsQuantity, profitCenterAllowed } from "../accounts";
 import { type Attachment, type EntryDraft, finishEntry, type LineDraft, credit, debit } from "../entries";
 import { billLabel, type OpenBill } from "../ledger";
 import { formatPeso, toCents } from "../money";
@@ -36,6 +36,8 @@ export interface Field {
   help?: string;
   /** Show only when another field has one of these values. */
   showIf?: { field: string; values: string[] };
+  /** Shown only when the account chosen in this field is an owner's card or SPayLater. */
+  showIfCard?: string;
   /** Store book only (hidden for Commissary entries). */
   storeOnly?: boolean;
   /** Book whose accounts an account field lists, when it differs from the entry's (two-book templates). */
@@ -162,6 +164,7 @@ function missing(f: Field, v: unknown): boolean {
 
 function visible(f: Field, values: Values | Row, ctx: TemplateContext) {
   if (f.storeOnly && ctx.book !== "Store") return false;
+  if (f.showIfCard && !isCardAccount(ctx.accounts.get(str(values[f.showIfCard])))) return false;
   return !f.showIf || f.showIf.values.includes(str(values[f.showIf.field]));
 }
 

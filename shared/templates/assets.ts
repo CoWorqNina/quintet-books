@@ -20,7 +20,7 @@ import {
   type BuildResult,
   type Template,
 } from "./common";
-import { CAPITALIZE_FROM_CENTS, paidLine } from "./purchases";
+import { CAPITALIZE_FROM_CENTS, cardDueFields, paidLine } from "./purchases";
 
 const AP = "2100";
 export const PREPAID_EXPENSES = "1430";
@@ -59,6 +59,7 @@ export const assetPurchase: Template = {
     { name: "cost", label: "Full cost (all installments)", type: "money", required: true },
     { name: "paidNow", label: "Paid now", type: "money", help: "Leave blank if all on credit" },
     { name: "paidFrom", label: "Paid from / charged to", type: "account", filter: "payFromOrCard" },
+    ...cardDueFields(),
     { name: "supplier", label: "Supplier (for any unpaid balance)", type: "party", partyType: "Supplier" },
     { name: "inUseDate", label: "Date put to use", type: "date", required: true },
     { name: "life", label: "Useful life (months)", type: "number", help: "Equipment 18, furniture 24, renovation 24" },
@@ -91,7 +92,7 @@ export const assetPurchase: Template = {
       `Asset: ${name}${v.popup ? " (purchased for pop-ups)" : ""}`,
       [
         debit(str(v.assetClass), cost, "29.asset", { party_name: name, memo: `Tag: ${tag}` }),
-        paidLine(ctx, str(v.paidFrom), paidNow, "29.paid", supplier?.name ?? null, name),
+        paidLine(ctx, str(v.paidFrom), paidNow, "29.paid", supplier?.name ?? null, name, v),
         credit(AP, onCredit, "29.ap", partyExtras(supplier)),
       ],
       { attachments: attachmentsOf(v.receipt), unsupported: !v.receipt },

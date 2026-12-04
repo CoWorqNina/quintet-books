@@ -1,6 +1,7 @@
 // Purchases, suppliers and reimbursements: #11-#18 and #30.
 
 import { cashAccountsFor, isCardAccount } from "../accounts";
+import { cardDueDate } from "../cards";
 import { credit, debit } from "../entries";
 import type { Role } from "../types";
 import {
@@ -27,6 +28,7 @@ import {
   str,
   type Template,
   type TemplateContext,
+  type Values,
   mainSourceField,
   otherSources,
   otherSourcesField,
@@ -46,12 +48,42 @@ const supplierField: Field = { name: "supplier", label: "Supplier", type: "party
 
 /**
  * The credit for what was paid. Charged to an owner's card or SPayLater, it becomes a bill on that
- * card (named after the supplier) to tick off when the card is paid with #18.
+ * card (named after the supplier) to tick off when the card is paid with #18. It falls due on the
+ * date entered, else on the card's next due day after its statement (see cardDueDate).
  */
-export function paidLine(ctx: TemplateContext, code: string, cents: number, templateLine: string, supplier: string | null, memo: string | null) {
-  return isCardAccount(ctx.accounts.get(code))
-    ? credit(code, cents, templateLine, { party_name: supplier, memo: [supplier, memo].filter(Boolean).join(" – ") || null })
-    : credit(code, cents, templateLine);
+export function paidLine(ctx: TemplateContext, code: string, cents: number, templateLine: string, supplier: string | null, memo: string | null, v?: Values) {
+  const account = ctx.accounts.get(code);
+  if (!isCardAccount(account)) return credit(code, cents, templateLine);
+  const due = (v && (str(v.cardDueDate) || cardDueDate(str(v.date), account))) || null;
+  return credit(code, cents, templateLine, { party_name: supplier, memo: [supplier, memo].filter(Boolean).join(" – ") || null, due_date: due });
+}
+
+/** Due date of a card / SPayLater charge: shown only when the money came from one. */
+export function cardDueFields(paidFromField = "paidFrom", extra: Partial<Field> = {}): Field[] {
+  return [
+    {
+      name: "cardDueDate",
+      label: "Card / SPayLater due date",
+      type: "date",
+      showIfCard: paidFromField,
+      help: "Leave blank to use the card's statement and due day; fill in only if the bill says otherwise",
+      ...extra,
+    },
+    {
+      name: "cardDueInfo",
+      label: "Shows in Payables",
+      type: "readout",
+      showIfCard: paidFromField,
+      ...extra,
+      compute: (v, built) => {
+        const code = str(v[paidFromField]);
+        const line = built?.entries[0]?.lines.find((l) => l.account_code === code && l.creditCents > 0);
+        const due = (line as { due_date?: string | null } | undefined)?.due_date;
+        if (due) return `Due ${due}${str(v.cardDueDate) ? "" : " (from the card's due day)"}`;
+        return str(v.date) ? "No due date: this card has no due day yet (Accounts → Edit), so enter the due date above" : "—";
+      },
+    },
+  ];
 }
 
 export const pettyCashExpense: Template = {
@@ -116,6 +148,7 @@ export const purchasePaid: Template = {
       required: true,
       help: "A bank or e-wallet, cash on hand for deposit, or an owner's credit card or SPayLater",
     },
+    ...cardDueFields(),
     { name: "reference", label: "Receipt / OR number(s)", type: "text" },
     multiSupplierLines,
     { name: "receipt", label: "Receipt photo(s)", type: "attachment", help: "Optional. Without it the entry is flagged \"No receipt\" for the approver" },
@@ -146,7 +179,7 @@ export const purchasePaid: Template = {
         names.length > 1 ? `Purchases from ${names.length} suppliers: ${names.join(", ")}` : `Purchase from ${one ?? "supplier"}`,
         [
           ...lines.map((l, i) => ({ ...l, ...partyExtras(suppliers[i]) })),
-          paidLine(ctx, str(v.paidFrom), totalCents, "12.paid", one ?? (names.length ? "Several suppliers" : null), str(v.reference) || null),
+          paidLine(ctx, str(v.paidFrom), totalCents, "12.paid", one ?? (names.length ? "Several suppliers" : null), str(v.reference) || null, v),
         ],
         { source_document: str(v.reference) || null, attachments: attachmentsOf(v.receipt), unsupported: !v.receipt },
       ),
@@ -225,6 +258,7 @@ export const supplierPayment: Template = {
       required: true,
       help: "A bank or e-wallet, cash on hand for deposit, or an owner's credit card or SPayLater",
     },
+    ...cardDueFields(),
     mainSourceField,
     transferFeeField,
     otherSourcesField,
@@ -250,7 +284,7 @@ export const supplierPayment: Template = {
           ...lines,
           ...fee.lines,
           ...split.feeLines,
-          paidLine(ctx, str(v.paidFrom), split.mainCents + fee.feeCents, "14.paid", supplier?.name ?? null, labels.join(", ")),
+          paidLine(ctx, str(v.paidFrom), split.mainCents + fee.feeCents, "14.paid", supplier?.name ?? null, labels.join(", "), v),
           ...split.credits,
         ],
         { source_document: [labels.join(", "), str(v.reference)].filter(Boolean).join(" · ") || null, attachments: attachmentsOf(v.proof) },
@@ -437,6 +471,7 @@ export const smallItem: Template = {
       ],
     },
     { name: "paidFrom", label: "Paid from / charged to", type: "account", filter: "payFromOrCard", required: true, showIf: { field: "paidBy", values: ["account"] } },
+    ...cardDueFields("paidFrom", { showIf: { field: "paidBy", values: ["account"] } }),
     { name: "supplier", label: "Supplier", type: "party", partyType: "Supplier", required: true, showIf: { field: "paidBy", values: ["credit"] } },
     { name: "receipt", label: "Receipt photo", type: "attachment", help: "Optional. Without it the entry is flagged \"No receipt\" for the approver" },
   ],
@@ -457,7 +492,7 @@ export const smallItem: Template = {
         str(v.description),
         [
           debit(SMALLWARES, amount, "30.smallwares", { profit_center: linePc(ctx, v.profitCenter), memo: str(v.description) }),
-          onCredit ? credit(AP, amount, "30.ap", partyExtras(supplier)) : paidLine(ctx, str(v.paidFrom), amount, "30.paid", null, str(v.description)),
+          onCredit ? credit(AP, amount, "30.ap", partyExtras(supplier)) : paidLine(ctx, str(v.paidFrom), amount, "30.paid", null, str(v.description), v),
         ],
         { attachments: attachmentsOf(v.receipt), unsupported: !v.receipt },
       ),

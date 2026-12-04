@@ -127,6 +127,8 @@ export type AccountFields = Partial<{
   "Is Cash Account": boolean;
   Active: boolean;
   Description: string;
+  "Statement Day": number | null;
+  "Due Day": number | null;
 }>;
 
 export function toAccount(record: AirtableRecord<AccountFields>): Account {
@@ -148,6 +150,8 @@ export function toAccount(record: AirtableRecord<AccountFields>): Account {
     isCashAccount: f["Is Cash Account"] ?? false,
     active: f.Active ?? false,
     description: f.Description ?? null,
+    statementDay: f["Statement Day"] ?? null,
+    dueDay: f["Due Day"] ?? null,
   };
 }
 

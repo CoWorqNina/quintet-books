@@ -136,7 +136,7 @@ export function AccountSearch({
   accounts,
   value,
   onChange,
-  placeholder = "Type code or any words of the account…",
+  placeholder = "Search account (code or words)…",
   disabled,
   showCode = true,
 }: {
