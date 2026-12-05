@@ -52,14 +52,14 @@ app.get("/loans", async (c) => c.json(await getLoans(serviceClient(c.env))));
 app.get("/open-bills", async (c) => {
   const user = c.get("user");
   if (!["Owner", "Accountant", "Supervisor", "Admin"].includes(user.role)) forbidden();
-  return c.json(await loadOpenBills(c.env, todayManila()));
+  return c.json((await loadOpenBills(c.env, todayManila())).filter((b) => user.books.includes(b.book)));
 });
 
 // Unpaid loan installments, for a combined payment (#44).
 app.get("/due-installments", async (c) => {
   const user = c.get("user");
   if (!["Owner", "Accountant", "Supervisor", "Admin"].includes(user.role)) forbidden();
-  return c.json(await getDueInstallments(serviceClient(c.env)));
+  return c.json((await getDueInstallments(serviceClient(c.env))).filter((i) => user.books.includes(i.book)));
 });
 
 // What the Store owes the Commissary (approved entries), for the monthly settlement.

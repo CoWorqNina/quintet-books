@@ -34,6 +34,18 @@ select pg_temp.expect_error(format('select approve_entries(%L, array[%s::bigint]
 select pg_temp.mk(:nina, 12, 'Commissary', 'GGC') as p6 \gset
 select pg_temp.expect_error(format('select approve_entries(%L, array[%s::bigint])', :sup, :p6), 'only an Owner can approve');
 
+-- A combined payment (#44) across both books posts two linked entries, approved together.
+-- This Supervisor has the Store book only, so the Commissary half needs an Owner.
+select (create_entries(:nina, '[
+  {"kind":"Template","transaction_type":44,"book":"Store","profit_center":"GGC","entry_date":"2027-10-05","description":"combined","lines":[
+    {"account_code":"2180","debit":30},{"account_code":"1140","credit":30}]},
+  {"kind":"Template","transaction_type":44,"book":"Commissary","profit_center":"GGC","entry_date":"2027-10-05","description":"paid by the Store","lines":[
+    {"account_code":"2100","debit":30},{"account_code":"1280","credit":30}]}]'::jsonb))[1] as c1 \gset
+select pg_temp.check((select count(distinct group_id) = 1 and count(*) = 2 from entries where group_id = (select group_id from entries where id = :c1)), 'combined payment entries are linked');
+select pg_temp.expect_error(format('select approve_entries(%L, array[%s::bigint])', :sup, :c1), 'only an Owner can approve');
+select approve_entries(:kai, array[:c1::bigint]);
+select pg_temp.check((select count(*) from entries where group_id = (select group_id from entries where id = :c1) and status = 'Approved') = 2, 'both books approved together');
+
 -- Owners still approve everything
 select approve_entries(:kai, array[:p3::bigint, :p5::bigint]);
 select pg_temp.check((select count(*) from entries where id in (:p3, :p5) and status = 'Approved') = 2, 'owners approve as before');

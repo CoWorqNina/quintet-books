@@ -26,6 +26,8 @@ import {
   transferFeeLines,
 } from "./common";
 import { ACCRUED_INTEREST } from "./loans";
+import { DUE_FROM_STORE, DUE_TO_COMMISSARY } from "./commissary";
+import type { Book } from "../types";
 
 export const combinedItems: Field = {
   name: "bills",
@@ -33,7 +35,8 @@ export const combinedItems: Field = {
   type: "openItems",
   required: true,
   itemsAll: true,
-  help: "Tick everything this one transfer pays: card and SPayLater charges, supplier bills, reimbursements, loan installments",
+  help:
+    "Tick everything this one transfer pays: card and SPayLater charges, supplier bills, reimbursements, loan installments. Store and Commissary items can go together: the other book gets its own linked entry recording what one book owes the other",
 };
 
 export const combinedPayment: Template = {
@@ -60,13 +63,25 @@ export const combinedPayment: Template = {
     const bank = checkAccount(str(v.paidFrom), "payment", "Paid from", ctx, errors);
     const fee = transferFeeLines(v, ctx, "44.fee", errors, bank);
     const rows = rowsOf(v.bills);
-    // Bills: one line per bill, naming the bill it settles (part payments allowed).
+    const payer = ctx.book;
+    const other: Book = payer === "Store" ? "Commissary" : "Store";
+    // Bills: one line per bill, naming the bill it settles (part payments allowed). Each bill is
+    // settled in its own book; unknown bills stay with the payer so the "no longer open" error shows.
+    const billBook = new Map((ctx.openBills ?? []).map((b) => [b.lineId, b.book]));
     const billRows = rows.filter((r) => !r.installmentId);
-    const bills = settleLines(combinedItems, { ...v, bills: billRows }, ctx, errors, "44.bill");
+    const billsIn = (book: Book) =>
+      settleLines(
+        combinedItems,
+        { ...v, bills: billRows.filter((r) => (billBook.get(Number(r.lineId)) ?? payer) === book) },
+        { ...ctx, openBills: (ctx.openBills ?? []).filter((b) => b.book === book) },
+        errors,
+        "44.bill",
+      );
+    const bills = { [payer]: billsIn(payer), [other]: billsIn(other) } as Record<Book, ReturnType<typeof settleLines>>;
     // Loan installments: always the full scheduled amount, split from the schedule row.
     const due = installmentsFor(ctx);
     const picked = [...new Set(rows.filter((r) => r.installmentId).map((r) => Number(r.installmentId)))];
-    const lines: LineDraft[] = [];
+    const loanLines: Record<Book, LineDraft[]> = { Store: [], Commissary: [] };
     const ids: number[] = [];
     for (const id of picked) {
       const inst = due.find((i) => i.id === id);
@@ -80,34 +95,58 @@ export const combinedPayment: Template = {
       const interest = Math.round(inst.interest * 100);
       const accrued = inst.interestRecorded ? interest : 0;
       const memo = `${inst.loanName} – installment ${inst.seq} of ${inst.count}, due ${inst.dueDate}`;
-      lines.push(
+      loanLines[inst.book].push(
         debit(inst.accountCode, principal, "44.principal", { memo }),
         debit(ACCRUED_INTEREST, accrued, "44.accrued", { party_id: `loan:${inst.loanId}`, party_name: inst.loanName, memo }),
         debit(inst.interestAccount, interest - accrued, "44.interest", { profit_center: "GGC", memo }),
       );
       ids.push(inst.id);
     }
-    const total = bills.totalCents + lines.reduce((s, l) => s + l.debitCents, 0);
-    const count = bills.lines.length + ids.length;
+    const sum = (ls: LineDraft[]) => ls.reduce((s, l) => s + l.debitCents, 0);
+    const payerCents = bills[payer].totalCents + sum(loanLines[payer]);
+    const otherCents = bills[other].totalCents + sum(loanLines[other]);
+    const total = payerCents + otherCents;
+    const countIn = (book: Book) => bills[book].lines.length + loanLines[book].length / 3;
+    const count = countIn(payer) + countIn(other);
     const split = otherSources(v, ctx, total, "44.paid", errors, str(v.paidFrom));
     if (!count && !errors.some((e) => e.startsWith(combinedItems.label))) errors.push(`${combinedItems.label} is required.`);
     const payTo = str(v.payTo);
+    const items = (n: number) => `${n} item${n === 1 ? "" : "s"}`;
+    // The other book's items, paid by this book's transfer: what one book owes the other changes
+    // (the Store's Due to Commissary 2180 / the Commissary's Due from Store 1280), as in #19.
+    const storePays = payer === "Store";
+    // Store paying: debit 2180 (owes the Commissary less) / Commissary credits 1280.
+    // Commissary paying: debit 1280 (the Store owes it more) / Store credits 2180.
+    const payerInter = otherCents ? [storePays ? debit(DUE_TO_COMMISSARY, otherCents, "44.due_to") : debit(DUE_FROM_STORE, otherCents, "44.due_from")] : [];
+    const otherInter = storePays ? credit(DUE_FROM_STORE, otherCents, "44.due_from") : credit(DUE_TO_COMMISSARY, otherCents, "44.due_to");
+    const attachments = attachmentsOf(v.proof);
+    const source_document = str(v.reference) || null;
     const entry = makeEntry(
       ctx,
       v,
       44,
-      `Combined payment to ${payTo || "…"}: ${count} item${count === 1 ? "" : "s"} (${formatPeso(total)})`,
+      `Combined payment to ${payTo || "…"}: ${items(count)} (${formatPeso(total)})${otherCents ? `, incl. ${formatPeso(otherCents)} for the ${other}` : ""}`,
       [
-        ...bills.lines,
-        ...lines,
+        ...bills[payer].lines,
+        ...loanLines[payer],
+        ...payerInter,
         ...fee.lines,
         ...split.feeLines,
         credit(str(v.paidFrom), split.mainCents + fee.feeCents, "44.paid", { party_name: payTo || null }),
         ...split.credits,
       ],
-      { source_document: str(v.reference) || null, attachments: attachmentsOf(v.proof) },
+      { source_document, attachments },
     );
-    return { ...result(errors, entry), register: ids.length ? { type: "loan_payments", data: { installment_ids: ids } } : undefined };
+    const otherEntry = otherCents
+      ? makeEntry(
+          ctx,
+          v,
+          44,
+          `Paid by the ${payer} (combined payment to ${payTo || "…"}): ${items(countIn(other))} (${formatPeso(otherCents)})`,
+          [...bills[other].lines, ...loanLines[other], otherInter],
+          { source_document, attachments, book: other },
+        )
+      : null;
+    return { ...result(errors, entry, otherEntry), register: ids.length ? { type: "loan_payments", data: { installment_ids: ids } } : undefined };
   },
 };
-

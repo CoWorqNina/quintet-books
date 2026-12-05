@@ -50,7 +50,7 @@ export async function templateContext(
     products: new Map(products.map((p) => [p.id, p])),
     loans: new Map(loans.map((l) => [String(l.id), l])),
     dueToCommissaryCents: dueTo === undefined ? undefined : -dueTo,
-    openBills: bills,
-    dueInstallments: installments,
+    openBills: bills.filter((b) => user.books.includes(b.book)),
+    dueInstallments: installments.filter((i) => user.books.includes(i.book)),
   };
 }

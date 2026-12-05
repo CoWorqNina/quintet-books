@@ -30,6 +30,9 @@ entries.post("/", async (c) => {
   const ctx = await templateContext(c.env, user, template, book, body.profitCenter);
   const { entries: drafts, errors, register } = template.build(values, ctx);
   if (errors.length || !drafts.length) return c.json({ error: errors[0] ?? "Nothing to record.", errors }, 400);
+  // A combined payment can post in the other book too; the user needs access to every book it touches.
+  const blocked = drafts.find((d) => !user.books.includes(d.book));
+  if (blocked && !template.twoBook) forbidden(`You don't have access to the ${blocked.book} book.`);
 
   const form = { template: template.number, book, profitCenter: ctx.profitCenter, values };
   const p_entries = drafts.map((d) => ({ ...toDbEntry(d), form }));
@@ -92,7 +95,7 @@ entries.get("/approvals", async (c) => {
   const db = serviceClient(c.env);
   let query = db.from("entries").select(ENTRY_SELECT).eq("status", "Submitted").neq("created_by", user.id);
   if (!isOwner(user)) {
-    query = query.eq("kind", "Template").in("transaction_type", SUPERVISOR_APPROVES).in("book", user.books).is("group_id", null);
+    query = query.eq("kind", "Template").in("transaction_type", SUPERVISOR_APPROVES).in("book", user.books).or("group_id.is.null,transaction_type.eq.44");
   }
   const [{ data, error }, accounts, names] = await Promise.all([
     query.order("entry_date").order("id").limit(500),
@@ -198,18 +201,27 @@ entries.put("/:id{[0-9]+}", async (c) => {
   return c.json({ ok: true });
 });
 
-/** A Supervisor acts only on standalone expense and payable entries in their books, made by someone else. */
+/** A Supervisor acts only on expense and payable entries in their books, made by someone else (standalone, or a combined payment across both books). */
 async function checkSupervisorMay(db: ReturnType<typeof serviceClient>, user: AppUser, ids: number[], verb: string) {
-  const { data, error } = await db.from("entries").select("id, kind, transaction_type, book, group_id, created_by").in("id", ids);
+  const cols = "id, kind, transaction_type, book, group_id, created_by";
+  const { data, error } = await db.from("entries").select(cols).in("id", ids);
   dbError(error);
-  const rows = data ?? [];
+  let rows = data ?? [];
   if (rows.length !== new Set(ids).size) badRequest("Unknown entry.");
+  // Linked entries are approved together, so every entry in the group must pass (e.g. a combined
+  // payment's Store and Commissary entries). Only combined payments may be grouped for Supervisors.
+  const groups = [...new Set(rows.map((r) => r.group_id).filter((g): g is string => !!g))];
+  if (groups.length) {
+    const more = await db.from("entries").select(cols).in("group_id", groups);
+    dbError(more.error);
+    rows = [...new Map([...rows, ...(more.data ?? [])].map((r) => [r.id, r])).values()];
+  }
   const not = rows.filter(
     (r) =>
       r.kind !== "Template" ||
       !SUPERVISOR_APPROVES.includes(r.transaction_type) ||
       !user.books.includes(r.book) ||
-      r.group_id !== null ||
+      (r.group_id !== null && r.transaction_type !== 44) ||
       r.created_by === user.id,
   );
   if (not.length) forbidden(`Entries ${not.map((r) => r.id).join(", ")} need an Owner to ${verb} them (Supervisors ${verb} expenses and payables made by others).`);

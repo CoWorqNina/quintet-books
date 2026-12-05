@@ -296,9 +296,12 @@ export { formatPeso };
 
 export const dateField: Field = { name: "date", label: "Date", type: "date", required: true };
 
-/** The bills an openItems field lists: the account's unpaid bills in this book (and supplier). */
+/**
+ * The bills an openItems field lists: the account's unpaid bills in this book (and supplier).
+ * A combined payment (itemsAll) lists both books' bills, this book's first.
+ */
 export function billsFor(f: Field, values: Values, ctx: TemplateContext): OpenBill[] {
-  if (f.itemsAll) return (ctx.openBills ?? []).filter((b) => b.book === ctx.book);
+  if (f.itemsAll) return [...(ctx.openBills ?? [])].sort((a, b) => Number(a.book !== ctx.book) - Number(b.book !== ctx.book));
   const account = f.itemsAccount ?? str(values[f.itemsAccountField ?? ""]);
   const party = f.itemsPartyField ? str(values[f.itemsPartyField]) : "";
   if (!account || (f.itemsPartyField && !party)) return [];
@@ -338,9 +341,9 @@ export function settleLines(field: Field, values: Values, ctx: TemplateContext, 
   return { lines, totalCents: lines.reduce((s, l) => s + l.debitCents, 0), labels };
 }
 
-/** Loan installments a combined payment can include (this book's, oldest first). */
+/** Loan installments a combined payment can include (both books', oldest first). */
 export function installmentsFor(ctx: TemplateContext): DueInstallment[] {
-  return (ctx.dueInstallments ?? []).filter((i) => i.book === ctx.book).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.seq - b.seq);
+  return [...(ctx.dueInstallments ?? [])].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.seq - b.seq);
 }
 
 export const BANK_CHARGES = "6740";

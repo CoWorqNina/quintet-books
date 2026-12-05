@@ -82,6 +82,7 @@ function BillsField({ field, bills, rows: all, onChange: setAll }: { field: Fiel
   const total = sumCents(rows.filter((r) => bills.some((b) => b.lineId === Number(r.lineId))).map((r) => toCents(r.amount as string)));
   const today = todayManila();
   const allOn = bills.length > 0 && bills.every((b) => picked.has(b.lineId));
+  const mixed = new Set(bills.map((b) => b.book)).size > 1;
   return (
     <div>
       <span className="label">
@@ -123,7 +124,7 @@ function BillsField({ field, bills, rows: all, onChange: setAll }: { field: Fiel
                     <td>{b.date}</td>
                     <td className={overdue ? "danger" : ""}>{b.dueDate ?? "—"}</td>
                     <td>
-                      {billLabel(b)}
+                      {mixed && <span className="badge muted-badge">{b.book}</span>} {billLabel(b)}
                       {b.party && !billLabel(b).includes(b.party) && <span className="muted"> · {b.party}</span>}
                       {b.pendingCents > 0 && <div className="danger small">{formatPeso(b.pendingCents)} already in a payment waiting for approval</div>}
                     </td>
@@ -152,6 +153,7 @@ function InstallmentsField({ installments, rows, onChange }: { installments: Due
     onChange(on ? [...rows, { installmentId: i.id, amount: amount(i) }] : rows.filter((r) => Number(r.installmentId) !== i.id));
   const today = todayManila();
   const grand = sumCents(rows.map((r) => toCents(r.amount as string)));
+  const mixed = new Set(installments.map((i) => i.book)).size > 1;
   return (
     <div style={{ marginTop: "0.75rem" }}>
       <span className="label">Loan installments</span>
@@ -176,7 +178,7 @@ function InstallmentsField({ installments, rows, onChange }: { installments: Due
                   </td>
                   <td className={i.dueDate < today ? "danger" : ""}>{i.dueDate}</td>
                   <td>
-                    {i.loanName} <span className="muted">· installment {i.seq} of {i.count}</span>
+                    {mixed && <span className="badge muted-badge">{i.book}</span>} {i.loanName} <span className="muted">· installment {i.seq} of {i.count}</span>
                   </td>
                   <td className="num">{formatPeso(toCents(amount(i)))}</td>
                 </tr>

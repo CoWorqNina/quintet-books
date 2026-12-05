@@ -286,6 +286,50 @@ describe("purchase templates", () => {
     expect(build(44, { date: "2026-11-16", payTo: "Kai", paidFrom: "1140", bills: [{ installmentId: 72, amount: 1874.58 }] }, c44).errors.join()).toMatch(/pay installment 7 before 8/);
   });
 
+  it("#44 pays Store and Commissary bills in one transfer: a linked entry in the other book", () => {
+    const cBill = (lineId: number, openCents: number) => bill(lineId, "2100", openCents, { book: "Commissary", memo: `Commissary invoice ${lineId}` });
+    const mixed = testCtx({ openBills: [bill(11, "2100", 4200_00), cBill(31, 2500_00), cBill(32, 800_00)] });
+    const values = { date: "2026-12-05", payTo: "Davao Poultry", paidFrom: "1140", bills: [{ lineId: 11, amount: 4200 }, { lineId: 31, amount: 2500 }, { lineId: 32, amount: 800 }] };
+    const r = build(44, values, mixed);
+    expect(r.errors).toEqual([]);
+    expect(r.entries.map((e) => e.book)).toEqual(["Store", "Commissary"]);
+    // the Store pays everything and owes the Commissary less
+    expect(lines(r)).toEqual([
+      ["2100", 4200_00, 0],
+      ["2180", 3300_00, 0],
+      ["1140", 0, 7500_00],
+    ]);
+    // the Commissary's bills are settled in its own book, against what the Store owes it
+    const com = r.entries[1];
+    expect(com.profit_center).toBe("GGC");
+    expect(com.lines.map((l) => [l.account_code, l.debitCents, l.creditCents, l.settles_line_id ?? null])).toEqual([
+      ["2100", 2500_00, 0, 31],
+      ["2100", 800_00, 0, 32],
+      ["1280", 0, 3300_00, null],
+    ]);
+    expect(r.entries[0].description).toMatch(/3 items \(₱7,500\.00\), incl\. ₱3,300\.00 for the Commissary/);
+
+    // paid from the Commissary instead: it is owed by the Store for the Store's bill
+    const fromCom = build(44, { ...values, paidFrom: "1145" }, { ...mixed, book: "Commissary" });
+    expect(fromCom.errors).toEqual([]);
+    expect(fromCom.entries.map((e) => e.book)).toEqual(["Commissary", "Store"]);
+    expect(lines(fromCom)).toEqual([
+      ["2100", 2500_00, 0],
+      ["2100", 800_00, 0],
+      ["1280", 4200_00, 0],
+      ["1145", 0, 7500_00],
+    ]);
+    expect(fromCom.entries[1].lines.map((l) => [l.account_code, l.debitCents, l.creditCents])).toEqual([
+      ["2100", 4200_00, 0],
+      ["2180", 0, 4200_00],
+    ]);
+
+    // one book only: no linked entry
+    expect(build(44, { ...values, bills: [{ lineId: 31, amount: 2500 }] }, { ...mixed, book: "Commissary" }).entries).toHaveLength(1);
+    // a bill from the other book still can't be over-paid
+    expect(build(44, { ...values, bills: [{ lineId: 31, amount: 9999 }] }, mixed).errors.join()).toMatch(/more than the ₱2,500\.00 unpaid/);
+  });
+
   it("#45 reschedules a card charge into installments, with an added interest charge", () => {
     const r = build(45, {
       date: "2026-11-12", account: "2191", reason: "6-month installment, EWB ref 778",

@@ -114,20 +114,17 @@ export function Payables({ forms, canReschedule = true }: { forms?: number[]; ca
 
       <div className="card">
         <h2>Bills by due date</h2>
-        <p className="muted small">Tick several to pay them in one transfer (e.g. everything on one owner's cards, SPayLater and card loans, paid to that owner).</p>
+        <p className="muted small">Tick several to pay them in one transfer (e.g. everything on one owner's cards, SPayLater and card loans, paid to that owner). Store and Commissary bills can go in the same transfer.</p>
         {chosen.length > 0 && (
           <div className="notice row-actions" style={{ position: "sticky", top: 0, zIndex: 2 }}>
             <strong>
               {chosen.length} selected · {peso(chosen.reduce((s, i) => s + toPay(i), 0))}
             </strong>
             <span className="spacer" />
-            {chosenBooks.size > 1 ? (
-              <span className="error small">Store and Commissary bills are paid separately</span>
-            ) : (
-              <Link className="button" to={combinedLink(chosen)}>
-                Pay selected in one transfer
-              </Link>
-            )}
+            {chosenBooks.size > 1 && <span className="muted small">Store and Commissary together</span>}
+            <Link className="button" to={combinedLink(chosen)}>
+              Pay selected in one transfer
+            </Link>
             <button type="button" className="link" onClick={() => setSelected(new Set())}>
               Clear
             </button>
@@ -225,11 +222,14 @@ function payLink(i: PayableItem) {
   return `/entries/new?${p}`;
 }
 
-/** Opens #44 Combined Payment with the selected bills and loan installments ticked. */
+/**
+ * Opens #44 Combined Payment with the selected bills and loan installments ticked. Store and
+ * Commissary items can go together; the Store pays unless every item is the Commissary's.
+ */
 function combinedLink(items: PayableItem[]) {
   const list = items.map((i) => `${i.key}:${(toPay(i) / 100).toFixed(2)}`).join(",");
   const p = new URLSearchParams({ template: "44", items: list });
-  if (items[0]?.book === "Commissary") p.set("book", "Commissary");
+  if (items.length && items.every((i) => i.book === "Commissary")) p.set("book", "Commissary");
   return `/entries/new?${p}`;
 }
 
