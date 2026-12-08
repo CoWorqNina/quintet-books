@@ -2,17 +2,21 @@ import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatPeso } from "../../shared/money";
 import { BUCKETS, bucketOf, PAYABLE_KINDS, type PayableItem, type PayableKind, type PayablesSummary, toPay, weeklyPlan } from "../../shared/payables";
-import { useLoad } from "../lib/data";
+import { monthLabel, type RecurringMonth, type RecurringPayment } from "../../shared/recurring";
+import { AccountSearch, SearchSelect } from "../components/SearchSelect";
+import { MoneyInput } from "../components/inputs";
+import { api } from "../lib/api";
+import { useAccounts, useLoad, useParties } from "../lib/data";
 
 const peso = (c: number) => formatPeso(c);
 const short = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** Everything owed, by when it falls due, against cash on hand: for planning payments. */
-export function Payables({ forms, canReschedule = true }: { forms?: number[]; canReschedule?: boolean }) {
+export function Payables({ forms, canReschedule = true, canSetUp = false }: { forms?: number[]; canReschedule?: boolean; canSetUp?: boolean }) {
   // The forms this user may fill in (all when not given); payment links show only for those.
   const may = (n: number) => !forms || forms.includes(n);
   const canPay = may(44);
-  const { data, error } = useLoad<PayablesSummary>("/payables");
+  const { data, error, reload } = useLoad<PayablesSummary>("/payables");
   const [kinds, setKinds] = useState<Set<PayableKind>>(new Set(PAYABLE_KINDS.map((k) => k.kind)));
   const [open, setOpen] = useState<Set<string>>(new Set(["overdue", "week"]));
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -81,6 +85,9 @@ export function Payables({ forms, canReschedule = true }: { forms?: number[]; ca
           );
         })}
       </div>
+
+      <LoanRepayments items={(data.items ?? []).filter((i) => i.kind === "loan")} today={today} may={may} />
+      <RecurringSection recurring={data.recurring ?? []} items={(data.items ?? []).filter((i) => i.kind === "rent")} today={today} may={may} canSetUp={canSetUp} onSaved={reload} />
 
       <div className="card">
         <h2>Cash plan by week</h2>
@@ -238,4 +245,277 @@ function rescheduleLink(i: PayableItem) {
   const p = new URLSearchParams({ template: "45", account: i.accountCode, items: `${i.key}:${(toPay(i) / 100).toFixed(2)}` });
   if (i.book === "Commissary") p.set("book", "Commissary");
   return `/entries/new?${p}`;
+}
+
+const dueClass = (due: string | null, today: string) => (due && due < today ? "error" : "");
+
+/** Loan repayments: every unpaid installment, next one per loan first, so none is missed. */
+function LoanRepayments({ items, today, may }: { items: PayableItem[]; today: string; may: (n: number) => boolean }) {
+  const scheduled = items.filter((i) => i.dueDate).sort(byDue);
+  const unscheduled = items.filter((i) => !i.dueDate);
+  const next = new Map<string, PayableItem>();
+  for (const i of scheduled) if (!next.has(`${i.book}|${i.accountCode}|${i.payee}`)) next.set(`${i.book}|${i.accountCode}|${i.payee}`, i);
+  const [all, setAll] = useState(false);
+  const shown = all ? scheduled : scheduled.filter((i) => i.dueDate! <= addDaysIso(today, 45) || [...next.values()].includes(i));
+  const overdue = scheduled.filter((i) => i.dueDate! < today);
+  return (
+    <div className="card">
+      <div className="page-head">
+        <h2>Loan repayments</h2>
+        {overdue.length > 0 && <span className="badge error">{overdue.length} overdue · {peso(overdue.reduce((s, i) => s + toPay(i), 0))}</span>}
+        <span className="spacer" />
+        {scheduled.length > shown.length && (
+          <button className="link" onClick={() => setAll(true)}>
+            Show all {scheduled.length} installments
+          </button>
+        )}
+      </div>
+      {scheduled.length === 0 && unscheduled.length === 0 ? (
+        <p className="muted">No loans owed.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style={{ textAlign: "left" }}>Due</th>
+                <th style={{ textAlign: "left" }}>Lender</th>
+                <th style={{ textAlign: "left" }}>Installment</th>
+                <th>Amount</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((i) => (
+                <tr key={i.key}>
+                  <td className={dueClass(i.dueDate, today)}>
+                    {short(i.dueDate!)}
+                    {i.dueDate! < today && <div className="small">{daysLate(i.dueDate!, today)} days late</div>}
+                  </td>
+                  <td>
+                    {i.payee}
+                    {i.book === "Commissary" && <span className="badge muted-badge"> Commissary</span>}
+                  </td>
+                  <td>{i.label}</td>
+                  <td className="num">{peso(toPay(i))}</td>
+                  <td>{i.pay && may(i.pay.template) && toPay(i) > 0 && <Link to={payLink(i)}>Pay</Link>}</td>
+                </tr>
+              ))}
+              {unscheduled.map((i) => (
+                <tr key={i.key}>
+                  <td className="muted">No schedule</td>
+                  <td>{i.payee}</td>
+                  <td className="muted">{i.label}</td>
+                  <td className="num">{peso(toPay(i))}</td>
+                  <td>{i.pay && may(i.pay.template) && toPay(i) > 0 && <Link to={payLink(i)}>Pay</Link>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted small">Installments come from the loan schedules in Registers → Loans. A loan with no schedule shows its balance only; add its schedule there to get due dates.</p>
+    </div>
+  );
+}
+
+const STATUS_TEXT: Record<RecurringMonth["status"], string> = { paid: "Paid", pending: "Payment waiting for approval", partial: "Partly paid", unpaid: "Not paid" };
+
+/** Rent and other monthly payments: each month's status, with a Pay link for what is still owed. */
+function RecurringSection({
+  recurring,
+  items,
+  today,
+  may,
+  canSetUp,
+  onSaved,
+}: {
+  recurring: { payment: RecurringPayment; months: RecurringMonth[] }[];
+  items: PayableItem[];
+  today: string;
+  may: (n: number) => boolean;
+  canSetUp: boolean;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState<RecurringPayment | "new" | null>(null);
+  return (
+    <div className="card">
+      <div className="page-head">
+        <h2>Rent & recurring payments</h2>
+        <span className="spacer" />
+        {canSetUp && !editing && (
+          <button className="secondary small" onClick={() => setEditing("new")}>
+            + Add rent or recurring payment
+          </button>
+        )}
+      </div>
+      {editing && (
+        <RecurringForm
+          initial={editing === "new" ? null : editing}
+          onDone={(saved) => {
+            setEditing(null);
+            if (saved) onSaved();
+          }}
+        />
+      )}
+      {recurring.length === 0 && !editing && <p className="muted">None set up yet. {canSetUp ? "Add the store and commissary rent so a missed month shows here." : "An Owner sets these up."}</p>}
+      {recurring.map(({ payment: r, months }) => {
+        const owed = items.filter((i) => i.key.startsWith(`rent:${r.id}:`));
+        const recent = months.slice(-4);
+        return (
+          <div key={r.id} className="recurring">
+            <div className="row-actions">
+              <strong>{r.name}</strong>
+              <span className="muted">
+                {r.payee && `${r.payee} · `}
+                {peso(r.monthlyCents)} due on the {ordinal(r.dueDay)} · {r.accountCode}
+                {r.book === "Commissary" ? " · Commissary" : r.ggcSharePct !== null && r.ggcSharePct < 100 ? ` · ${r.ggcSharePct}% GGC / ${100 - r.ggcSharePct}% The Nest` : ""}
+              </span>
+              <span className="spacer" />
+              {canSetUp && (
+                <button className="link" onClick={() => setEditing(r)}>
+                  Edit
+                </button>
+              )}
+            </div>
+            <div className="picker">
+              {recent.map((m) => (
+                <span key={m.month} className={`badge ${m.status === "paid" ? "ok" : m.status === "pending" ? "info" : m.dueDate < today ? "error" : "warn"}`} title={STATUS_TEXT[m.status]}>
+                  {monthLabel(m.month)}: {m.status === "paid" ? "paid" : m.status === "pending" ? "waiting for approval" : m.dueDate < today ? `overdue since ${short(m.dueDate)}` : `due ${short(m.dueDate)}`}
+                </span>
+              ))}
+            </div>
+            {owed.filter((i) => toPay(i) > 0).map((i) => (
+              <div key={i.key} className="row-actions small">
+                <span className={dueClass(i.dueDate, today)}>
+                  {i.label}: {peso(toPay(i))} {i.dueDate && i.dueDate < today ? `· ${daysLate(i.dueDate, today)} days late` : `· due ${short(i.dueDate!)}`}
+                </span>
+                {i.pay && may(i.pay.template) && <Link to={payLink(i)}>Pay</Link>}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      <p className="muted small">
+        A month counts as paid once payments to its expense account (e.g. 6200 Rent – Store) cover it, oldest month first. Paying with the Pay link fills in the purchase form with the right account and the GGC / The Nest split.
+      </p>
+    </div>
+  );
+}
+
+function RecurringForm({ initial, onDone }: { initial: RecurringPayment | null; onDone: (saved: boolean) => void }) {
+  const accounts = useAccounts();
+  const parties = useParties();
+  const [f, setF] = useState({
+    name: initial?.name ?? "",
+    book: initial?.book ?? "Store",
+    accountCode: initial?.accountCode ?? "",
+    supplierId: initial?.supplierId ?? "",
+    payee: initial?.payee ?? "",
+    monthlyAmount: initial ? (initial.monthlyCents / 100).toFixed(2) : "",
+    dueDay: initial ? String(initial.dueDay) : "",
+    ggcSharePct: initial?.ggcSharePct === null || initial?.ggcSharePct === undefined ? "" : String(initial.ggcSharePct),
+    trackFrom: initial?.trackFrom ?? new Date().toISOString().slice(0, 7),
+    active: initial?.active ?? true,
+    notes: initial?.notes ?? "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
+  const expenses = accounts.filter((a) => !a.isHeader && a.active && a.statement === "Income Statement" && a.type !== "Revenue");
+  const suppliers = parties.filter((p) => p.type === "Supplier" && p.active);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      const body = JSON.stringify({ ...f, monthlyAmount: Number(f.monthlyAmount), dueDay: Number(f.dueDay), ggcSharePct: f.ggcSharePct === "" ? null : Number(f.ggcSharePct) });
+      if (initial) await api(`/payables/recurring/${initial.id}`, { method: "PUT", body });
+      else await api("/payables/recurring", { method: "POST", body });
+      onDone(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="notice">
+      <div className="grid3">
+        <label>
+          Name
+          <input value={f.name} placeholder="e.g. Store rent" onChange={(e) => set({ name: e.target.value })} />
+        </label>
+        <label>
+          Book
+          <select value={f.book} onChange={(e) => set({ book: e.target.value as "Store" | "Commissary" })}>
+            <option>Store</option>
+            <option>Commissary</option>
+          </select>
+        </label>
+        <label>
+          Expense account
+          <AccountSearch accounts={expenses} value={f.accountCode} onChange={(code) => set({ accountCode: code })} />
+        </label>
+        <label>
+          Paid to (supplier)
+          <SearchSelect
+            value={f.supplierId}
+            clearable
+            placeholder="Search supplier…"
+            options={suppliers.map((p) => ({ value: p.id, label: p.name }))}
+            onChange={(id) => set({ supplierId: id, payee: suppliers.find((p) => p.id === id)?.name ?? f.payee })}
+          />
+        </label>
+        <label>
+          Monthly amount
+          <MoneyInput value={f.monthlyAmount} onChange={(v) => set({ monthlyAmount: v })} />
+        </label>
+        <label>
+          Due day of the month
+          <input type="number" min="1" max="31" value={f.dueDay} onChange={(e) => set({ dueDay: e.target.value })} />
+        </label>
+        {f.book === "Store" && (
+          <label>
+            GGC share %
+            <input type="number" min="0" max="100" step="0.01" placeholder="100" value={f.ggcSharePct} onChange={(e) => set({ ggcSharePct: e.target.value })} />
+            <small className="muted">The rest goes to The Nest. Blank = all GGC.</small>
+          </label>
+        )}
+        <label>
+          Check from month
+          <input type="month" value={f.trackFrom} onChange={(e) => set({ trackFrom: e.target.value })} />
+          <small className="muted">The first month that should be paid from the books.</small>
+        </label>
+        <label>
+          Notes
+          <input value={f.notes} onChange={(e) => set({ notes: e.target.value })} />
+        </label>
+        {initial && (
+          <label className="inline-check">
+            <input type="checkbox" checked={f.active} onChange={(e) => set({ active: e.target.checked })} /> Still paying this
+          </label>
+        )}
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div className="row-actions">
+        <button disabled={busy} onClick={save}>
+          Save
+        </button>
+        <button className="link" disabled={busy} onClick={() => onDone(false)}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ordinal(n: number) {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${s}`;
+}
+
+function addDaysIso(date: string, days: number) {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }

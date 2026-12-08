@@ -1,3 +1,4 @@
+import type { RecurringPayment } from "../shared/recurring";
 import type { Product } from "../shared/templates";
 import type { Account, Party } from "../shared/types";
 import type { Env } from "./env";
@@ -15,6 +16,7 @@ export const TABLES = {
   templateLines: "tblNu20xBBJdbM6c7",
   judgmentLog: "tbldoKvRYg9uEsu4d",
   commissaryProducts: "tblygMttsmTFToKoG",
+  recurringPayments: "tblnSffZlkuQcXJDB",
 } as const;
 
 export interface AirtableRecord<F = Record<string, unknown>> {
@@ -226,4 +228,41 @@ export function getProducts(env: Env): Promise<Product[]> {
     },
     60_000,
   );
+}
+
+export type RecurringFields = Partial<{
+  Name: string;
+  Book: "Store" | "Commissary";
+  "Account Code": string;
+  Payee: string;
+  "Supplier ID": string;
+  "Monthly Amount": number;
+  "Due Day": number;
+  "GGC Share %": number | null;
+  "Track From": string;
+  Active: boolean;
+  Notes: string;
+}>;
+
+export function toRecurring(record: AirtableRecord<RecurringFields>): RecurringPayment {
+  const f = record.fields;
+  return {
+    id: record.id,
+    name: f.Name ?? "",
+    book: f.Book === "Commissary" ? "Commissary" : "Store",
+    accountCode: f["Account Code"] ?? "",
+    payee: f.Payee ?? "",
+    supplierId: f["Supplier ID"] || null,
+    monthlyCents: Math.round((f["Monthly Amount"] ?? 0) * 100),
+    dueDay: f["Due Day"] ?? 1,
+    ggcSharePct: f["GGC Share %"] ?? null,
+    trackFrom: f["Track From"] ?? "",
+    active: !!f.Active,
+    notes: f.Notes ?? null,
+  };
+}
+
+/** Recurring payments (rent…), for Payables. */
+export function getRecurring(env: Env): Promise<RecurringPayment[]> {
+  return cached(`recurring:${env.AIRTABLE_BASE_ID}`, async () => (await listAll<RecurringFields>(env, TABLES.recurringPayments)).map(toRecurring).filter((r) => r.name));
 }

@@ -218,7 +218,17 @@ export default function NewEntry({
  */
 function prefill(params: URLSearchParams): Values {
   const v: Values = {};
-  for (const [k, val] of params) if (!["template", "bill", "amount", "book", "items"].includes(k)) v[k] = val;
+  for (const [k, val] of params) if (!["template", "bill", "amount", "book", "items", "lines"].includes(k)) v[k] = val;
+  // Item lines (Payables → Pay rent): lines=[{"account":"6200","amount":"30000.00","profitCenter":"GGC"}]
+  const lines = params.get("lines");
+  if (lines) {
+    try {
+      const rows = JSON.parse(lines);
+      if (Array.isArray(rows)) v.lines = rows.filter((r) => r && typeof r === "object").slice(0, 20) as Row[];
+    } catch {
+      // ignore a malformed link
+    }
+  }
   const bill = params.get("bill");
   if (bill) v.bills = [{ lineId: Number(bill), amount: params.get("amount") ?? "" }];
   // Several at once (Payables → Pay selected): items=bill:123:8550.00,inst:45:3377.29

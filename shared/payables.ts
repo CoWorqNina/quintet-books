@@ -1,6 +1,8 @@
 // Payables planner: everything the business owes, by when it falls due, against cash on hand.
 
-export type PayableKind = "supplier" | "card" | "spaylater" | "reimbursement" | "loan" | "other";
+import type { RecurringMonth, RecurringPayment } from "./recurring";
+
+export type PayableKind = "supplier" | "card" | "spaylater" | "reimbursement" | "loan" | "rent" | "other";
 
 export const PAYABLE_KINDS: { kind: PayableKind; label: string }[] = [
   { kind: "supplier", label: "Suppliers" },
@@ -8,6 +10,7 @@ export const PAYABLE_KINDS: { kind: PayableKind; label: string }[] = [
   { kind: "spaylater", label: "SPayLater" },
   { kind: "reimbursement", label: "Reimbursements" },
   { kind: "loan", label: "Loans" },
+  { kind: "rent", label: "Rent & recurring" },
   { kind: "other", label: "Payroll, gov't & other" },
 ];
 
@@ -33,6 +36,8 @@ export interface PayablesSummary {
   asOf: string;
   cashCents: number;
   items: PayableItem[];
+  /** Rent and other recurring payments, month by month. */
+  recurring: { payment: RecurringPayment; months: RecurringMonth[] }[];
 }
 
 export type BucketKey = "overdue" | "week" | "month" | "later" | "none";

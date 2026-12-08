@@ -192,3 +192,6 @@ table.movements td:first-child { white-space: nowrap; } table.movements td:nth-c
 .search-select .option.chosen { font-weight: 600; }
 .search-select .option.disabled { color: var(--muted); cursor: default; }
 .search-select .clear { position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); font-size: 1.1rem; text-decoration: none; }
+.recurring { padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.recurring .picker { margin: 0.35rem 0; }
+.inline-check { display: flex; gap: 0.4rem; align-items: center; }

@@ -129,7 +129,7 @@ export default function App() {
           {isBooks && <Route path="/registers" element={<Registers user={user} />} />}
           {canView && <Route path="/ledger/*" element={<Ledger />} />}
           {!canView && seesSubLedgers && <Route path="/ledger/*" element={<Ledger subOnly />} />}
-          {seesSubLedgers && <Route path="/payables" element={<Payables forms={myForms} canReschedule={myForms.includes(45)} />} />}
+          {seesSubLedgers && <Route path="/payables" element={<Payables forms={myForms} canReschedule={myForms.includes(45)} canSetUp={user.role === "Owner"} />} />}
           {canView && <Route path="/cash" element={<CashReceivables />} />}
           {canView && <Route path="/statements/*" element={<Statements />} />}
           {canView && <Route path="/report" element={<ManagementReport />} />}
