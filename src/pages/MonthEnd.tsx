@@ -329,6 +329,25 @@ function CountForm({ period, location, user, onSaved }: { period: string; locati
     }
     setBusy(false);
   }
+  /** Closes the month with nothing on hand: every item counted at zero, so all stock is expensed. */
+  async function expenseAll() {
+    const where = location.book === "Commissary" ? "the Commissary" : `Store – ${location.pc}`;
+    if (!confirm(`Count everything at ${where} as used up this month? All inventory goes to cost of sales (supplies to Store & Kitchen Supplies expense) and the next month starts from zero. The entry still needs approval.`)) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const zero = lines.filter((l) => l.item).map((l) => ({ ...l, quantity: "0" }));
+      const note = notes.trim() || "All stock expensed at month-end (counted as zero)";
+      await api(`/month-end/${period}/inventory`, { method: "PUT", body: JSON.stringify({ book: location.book, profitCenter: location.pc, lines: zero, notes: note }) });
+      setLines(zero.length ? zero : [emptyCountLine()]);
+      setNotes(note);
+      await api(`/month-end/${period}/inventory/generate`, { method: "POST", body: JSON.stringify({ book: location.book, profitCenter: location.pc }) });
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Could not expense the stock");
+    }
+    onSaved();
+    setBusy(false);
+  }
   async function generate() {
     setBusy(true);
     try {
@@ -427,6 +446,11 @@ function CountForm({ period, location, user, onSaved }: { period: string; locati
           {books && location.count && (
             <button disabled={busy || monthEnd(period) > todayManila()} onClick={generate}>
               Generate adjustment
+            </button>
+          )}
+          {books && (
+            <button className="secondary" disabled={busy || monthEnd(period) > todayManila()} onClick={expenseAll} title="Count every item at zero and generate the adjustment">
+              Expense all stock (count = 0)
             </button>
           )}
         </div>

@@ -171,6 +171,34 @@ describe("inventory by category", () => {
   });
 });
 
+describe("expensing all stock (everything counted at zero)", () => {
+  it("opening stock and the month's purchases all go to cost of sales; the books end at zero", () => {
+    const zero = (item: string, account: string, unit_value: number) => ({ item, unit: "pc", quantity: 0, unit_value, account });
+    const previous = [
+      { item: "Chicken Wings", unit: "pc", quantity: 10, unit_value: 100, account: "1321" },
+      { item: "Coffee Beans", unit: "kg", quantity: 3, unit_value: 500, account: "5210" },
+      { item: "Dishwashing", unit: "gal", quantity: 2, unit_value: 199, account: "6610" },
+    ];
+    const ledger = { food: 1700_00, supplies: 398_00, categories: { "1321": 25860_00, "1330": 4000_00 } };
+    const g = inventoryAdjustment("2026-11", "Store", "GGC", previous.map((l) => zero(l.item, l.account, l.unit_value)), previous, ledger)!;
+    expect(isBalanced(g.entry)).toBe(true);
+    const net = (code: string) => g.entry.lines.filter((l) => l.account_code === code).reduce((s, l) => s + l.debitCents - l.creditCents, 0);
+    // every inventory account is emptied…
+    expect(net("1321")).toBe(-25860_00);
+    expect(net("1330")).toBe(-4000_00);
+    expect(net("1300")).toBe(-1700_00);
+    expect(net("1310")).toBe(-398_00);
+    // …into cost of sales (supplies into their expense)
+    expect(net("5130")).toBe(25860_00);
+    expect(net("5160")).toBe(4000_00);
+    expect(net("5199")).toBe(1700_00);
+    expect(net("6610")).toBe(398_00);
+    // an empty count does the same
+    const empty = inventoryAdjustment("2026-11", "Store", "GGC", [], previous, ledger)!;
+    expect(empty.entry.lines.reduce((s, l) => s + l.debitCents, 0)).toBe(g.entry.lines.reduce((s, l) => s + l.debitCents, 0));
+  });
+});
+
 describe("inventory count required to close", () => {
   const locs = [{ book: "Store" as const, pc: "GGC" as const }, { book: "Store" as const, pc: "The Nest" as const }];
   const ledger = (stock: Record<string, number>) => () => ({ food: 0, supplies: 0, categories: stock });
