@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildClassification, buildManualEntry, loanParties } from "./manual";
+import { buildClassification, buildManualEntry, editLines, loanParties, type StoredLine } from "./manual";
 import testAccounts from "./test-accounts.json";
 import type { Account } from "./types";
 
@@ -68,5 +68,44 @@ describe("classification", () => {
   it("must add up to the original amount", () => {
     const r = buildClassification(original, { date: "2026-11-12", reason: "x", lines: [{ account: "1241", amount: 100 }] }, accounts);
     expect(r.errors.join()).toMatch(/must add up/);
+  });
+});
+
+describe("correcting an entry waiting for approval", () => {
+  const stored = (line_no: number, account_code: string, extra: Partial<StoredLine> = {}): StoredLine => ({
+    line_no, account_code, party_id: null, party_name: null, quantity: null, unit: null, unit_price: null,
+    template_line: `12.line${line_no}`, settles_line_id: null, due_date: null, ...extra,
+  });
+  const original = [
+    stored(1, "5130", { quantity: 10, unit: "kg", unit_price: 250 }),
+    stored(2, "2100", { party_id: "recSup", party_name: "Davao Poultry", settles_line_id: 77, due_date: "2026-12-20" }),
+  ];
+
+  it("changes accounts and amounts, keeping each line's party and details; must balance", () => {
+    const r = editLines("Store", original, [
+      { lineNo: 1, account: "5135", debit: "2400", profitCenter: "The Nest" },
+      { lineNo: 2, account: "2100", credit: "2400" },
+    ], accounts);
+    expect(r.errors).toEqual([]);
+    expect(r.lines[0]).toMatchObject({ account_code: "5135", debitCents: 2400_00, profit_center: "The Nest", quantity: 10, template_line: "12.line1" });
+    expect(r.lines[1]).toMatchObject({ account_code: "2100", creditCents: 2400_00, party_id: "recSup", settles_line_id: 77, due_date: "2026-12-20" });
+  });
+
+  it("a line moved to another account no longer settles its bill; new lines can be added", () => {
+    const r = editLines("Store", original, [
+      { lineNo: 1, account: "5130", debit: "2000", profitCenter: "GGC" },
+      { account: "6740", debit: "15", profitCenter: "GGC" },
+      { lineNo: 2, account: "1140", credit: "2015" },
+    ], accounts);
+    expect(r.errors).toEqual([]);
+    expect(r.lines[2].settles_line_id).toBeUndefined();
+    expect(r.lines[1].template_line).toBe("edit");
+  });
+
+  it("refuses unbalanced lines and repeated original lines", () => {
+    expect(editLines("Store", original, [{ lineNo: 1, account: "5130", debit: "2500", profitCenter: "GGC" }, { lineNo: 2, account: "2100", credit: "2400" }], accounts).errors)
+      .toContain("Debits ₱2,500.00 and credits ₱2,400.00 must be equal (off by ₱100.00).");
+    expect(editLines("Store", original, [{ lineNo: 1, account: "5130", debit: "1", profitCenter: "GGC" }, { lineNo: 1, account: "2100", credit: "1" }], accounts).errors.join()).toMatch(/reload/);
+    expect(editLines("Store", original, [{ lineNo: 1, account: "5130", debit: "1" }, { lineNo: 2, account: "2100", credit: "1" }], accounts).errors.join()).toMatch(/choose/);
   });
 });

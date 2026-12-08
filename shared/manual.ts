@@ -165,3 +165,75 @@ export function buildClassification(
   };
   return { entry: errors.length ? null : entry, errors };
 }
+
+/** A line of an entry waiting for approval, as edited: lineNo names the original line it replaces. */
+export interface EditedLine extends ManualLine {
+  lineNo?: number | null;
+}
+
+/** The parts of an original line an edit keeps (who it was with, which bill it settles…). */
+export interface StoredLine {
+  line_no: number;
+  account_code: string;
+  party_id: string | null;
+  party_name: string | null;
+  quantity: number | null;
+  unit: string | null;
+  unit_price: number | null;
+  template_line: string | null;
+  settles_line_id: number | null;
+  due_date: string | null;
+}
+
+/**
+ * Lines of an entry waiting for approval, corrected directly (account, profit center, amounts,
+ * memo; lines added or removed). Each kept line keeps its party, quantity and template line; the
+ * bill it settles and its due date stay only while its account is unchanged. Debits must equal
+ * credits.
+ */
+export function editLines(
+  book: Book,
+  original: StoredLine[],
+  input: EditedLine[],
+  accounts: Map<string, Account>,
+): { lines: LineDraft[]; errors: string[] } {
+  const errors: string[] = [];
+  const lines: LineDraft[] = [];
+  const byNo = new Map(original.map((l) => [l.line_no, l]));
+  const used = new Set<number>();
+  input.forEach((l, i) => {
+    const d = money(l.debit);
+    const c = money(l.credit);
+    if (!l.account && !d && !c) return;
+    const label = `Line ${i + 1}`;
+    const a = accounts.get(l.account);
+    if (!a) return void errors.push(`${label}: choose an account.`);
+    if (a.isHeader || !a.active) return void errors.push(`${label}: ${a.code} ${a.name} can't be posted to.`);
+    if (!bookAllowed(a, book)) return void errors.push(`${label}: ${a.code} isn't used in the ${book} book.`);
+    if (d < 0 || c < 0) return void errors.push(`${label}: amounts can't be negative.`);
+    if (d && c) return void errors.push(`${label}: enter a debit or a credit, not both.`);
+    if (!d && !c) return void errors.push(`${label}: enter an amount.`);
+    const before = l.lineNo ? byNo.get(Number(l.lineNo)) : undefined;
+    if (l.lineNo && (!before || used.has(before.line_no))) return void errors.push(`${label}: reload the entry and edit again.`);
+    if (before) used.add(before.line_no);
+    const same = before?.account_code === a.code;
+    const extras = {
+      profit_center: lineProfitCenter(a, book, l.profitCenter, errors),
+      party_id: before?.party_id ?? null,
+      party_name: before?.party_name ?? null,
+      quantity: before?.quantity ?? null,
+      unit: before?.unit ?? null,
+      unit_price: before?.unit_price ?? null,
+      memo: l.memo?.trim() || null,
+      settles_line_id: same ? (before?.settles_line_id ?? undefined) : undefined,
+      due_date: same ? (before?.due_date ?? undefined) : undefined,
+    };
+    const tl = before?.template_line ?? "edit";
+    lines.push(d ? debit(a.code, d, tl, extras) : credit(a.code, c, tl, extras));
+  });
+  if (lines.length < 2) errors.push("An entry needs at least two lines.");
+  const dr = sumCents(lines.map((l) => l.debitCents));
+  const cr = sumCents(lines.map((l) => l.creditCents));
+  if (lines.length >= 2 && dr !== cr) errors.push(`Debits ${formatPeso(dr)} and credits ${formatPeso(cr)} must be equal (off by ${formatPeso(Math.abs(dr - cr))}).`);
+  return { lines, errors };
+}

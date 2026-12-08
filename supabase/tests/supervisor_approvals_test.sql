@@ -28,7 +28,7 @@ select pg_temp.expect_error(format('select approve_entries(%L, array[%s::bigint]
 
 -- Never their own entry
 select pg_temp.mk(:sup, 12, 'Store', 'GGC') as p5 \gset
-select pg_temp.expect_error(format('select approve_entries(%L, array[%s::bigint])', :sup, :p5), 'no_self_approval');
+select pg_temp.expect_error(format('select approve_entries(%L, array[%s::bigint])', :sup, :p5), 'approves their own entry');
 
 -- Not in a book they aren't assigned to (this Supervisor has the Store book only)
 select pg_temp.mk(:nina, 12, 'Commissary', 'GGC') as p6 \gset

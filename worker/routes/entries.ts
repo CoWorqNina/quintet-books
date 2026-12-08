@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { toDbEntry } from "../../shared/entries";
+import { editLines, type EditedLine, type StoredLine } from "../../shared/manual";
 import { canUseTemplate, type Field, getTemplate, type Row, SUPERVISOR_APPROVES, type Values } from "../../shared/templates";
 import type { AppUser, JournalEntry } from "../../shared/types";
 import type { Book } from "../../shared/types";
@@ -87,14 +88,16 @@ entries.get("/", async (c) => {
   return c.json(await withReversals(db, (data ?? []).map((r) => toJournalEntry(r, accountMap, names)) as JournalEntry[]));
 });
 
-// Approval queue: Submitted entries by other people (nobody approves their own). Supervisors see
+// Approval queue: Submitted entries (Owners see their own too; others never approve their own). Supervisors see
 // only the expense and payable entries they may approve, in their books, standing on their own.
 entries.get("/approvals", async (c) => {
   const user = c.get("user");
   if (!approvesEntries(user)) forbidden("Only owners and supervisors approve entries.");
   const db = serviceClient(c.env);
-  let query = db.from("entries").select(ENTRY_SELECT).eq("status", "Submitted").neq("created_by", user.id);
+  // Owners see (and may approve) their own entries too; Supervisors never approve their own.
+  let query = db.from("entries").select(ENTRY_SELECT).eq("status", "Submitted");
   if (!isOwner(user)) {
+    query = query.neq("created_by", user.id);
     query = query.eq("kind", "Template").in("transaction_type", SUPERVISOR_APPROVES).in("book", user.books).or("group_id.is.null,transaction_type.eq.44");
   }
   const [{ data, error }, accounts, names] = await Promise.all([
@@ -116,9 +119,10 @@ entries.post("/approve", async (c) => {
   if (!isOwner(user)) await checkSupervisorMay(db, user, ids, "approve");
   if (ids.length > 1) {
     // Batch approval is only for routine template entries; the rest are approved one by one.
-    const { data, error } = await db.from("entries").select("id, kind, transaction_type, unsupported").in("id", ids);
+    // A daily report's entries are approved together, as one report.
+    const { data, error } = await db.from("entries").select("id, kind, transaction_type, unsupported, daily_report_id").in("id", ids);
     dbError(error);
-    const oneByOne = (data ?? []).filter((r) => !canBatchApprove(r));
+    const oneByOne = (data ?? []).filter((r) => !r.daily_report_id && !canBatchApprove(r));
     if (oneByOne.length) badRequest(`Entries ${oneByOne.map((r) => r.id).join(", ")} must be approved one by one.`);
   }
   const { data, error } = await db.rpc("approve_entries", { p_user: user.id, p_ids: ids });
@@ -198,6 +202,33 @@ entries.put("/:id{[0-9]+}", async (c) => {
 
   dbError((await db.rpc("update_entry", { p_user: user.id, p_entry_id: id, p_entry: toDbEntry(drafts[0]), p_submit: true })).error);
   dbError((await db.from("entries").update({ form: { ...form, values } }).eq("id", id)).error);
+  return c.json({ ok: true });
+});
+
+// Correct the lines of an entry waiting for approval directly (Owners and the Accountant), instead
+// of rejecting it or reversing it after approval. Debits must still equal credits; the change is
+// kept in the audit log. Daily report entries can be corrected this way too.
+entries.put("/:id{[0-9]+}/lines", async (c) => {
+  const user = c.get("user");
+  if (!seesEverything(user)) forbidden("Only an Owner or the Accountant corrects entry lines.");
+  const id = Number(c.req.param("id"));
+  const body = await c.req.json<{ lines: EditedLine[]; description?: string }>();
+  const db = serviceClient(c.env);
+  const { data: row, error } = await db.from("entries").select("id, status, book, entry_date, description, source_document, reason, unsupported, entry_lines(*)").eq("id", id).maybeSingle();
+  dbError(error);
+  if (!row) throw new HTTPException(404, { message: "Entry not found." });
+  if (!["Draft", "Submitted", "Rejected"].includes(row.status)) badRequest("Only entries waiting for approval are corrected here; approved ones are reversed from the Journal.");
+  const accounts = new Map((await getAccounts(c.env)).map((a) => [a.code, a]));
+  const { lines, errors } = editLines(row.book, (row.entry_lines ?? []) as StoredLine[], Array.isArray(body.lines) ? body.lines.slice(0, 200) : [], accounts);
+  if (errors.length) return c.json({ error: errors[0], errors }, 400);
+  const description = body.description?.trim() || row.description;
+  const entry = toDbEntry({
+    kind: "Template", transaction_type: null, book: row.book, profit_center: null, entry_date: row.entry_date,
+    description, source_document: row.source_document, reason: row.reason, unsupported: row.unsupported, lines,
+  });
+  // update_entry keeps the entry's attachments when none are passed.
+  const { attachments: _a, ...p_entry } = entry as typeof entry & { attachments?: unknown };
+  dbError((await db.rpc("update_entry", { p_user: user.id, p_entry_id: id, p_entry, p_submit: true })).error);
   return c.json({ ok: true });
 });
 

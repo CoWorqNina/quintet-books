@@ -118,7 +118,7 @@ export default function App() {
           {canEnter && <Route path="/entries/new" element={<NewEntry user={user} />} />}
           {canEnter && <Route path="/entries/:id/edit" element={<EditEntry user={user} />} />}
           {canReport && <Route path="/daily-reports/:id/edit" element={<EditDailyReport user={user} />} />}
-          {canApprove && <Route path="/approvals" element={<Approvals />} />}
+          {canApprove && <Route path="/approvals" element={<Approvals canEdit={user.role === "Owner"} />} />}
           <Route path="/journal" element={<Journal user={user} />} />
           <Route path="/parties" element={<Parties user={user} />} />
           <Route path="/accounts" element={<Accounts user={user} />} />
