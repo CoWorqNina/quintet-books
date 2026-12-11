@@ -12,7 +12,18 @@ const peso = (c: number) => formatPeso(c);
 const short = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** Everything owed, by when it falls due, against cash on hand: for planning payments. */
-export function Payables({ forms, canReschedule = true, canSetUp = false }: { forms?: number[]; canReschedule?: boolean; canSetUp?: boolean }) {
+export function Payables({
+  forms,
+  canReschedule = true,
+  canSetUp = false,
+  canRequest = false,
+}: {
+  forms?: number[];
+  canReschedule?: boolean;
+  canSetUp?: boolean;
+  /** May ask an Owner to pay ticked payables (Admin, Supervisor, Partner, Owner). */
+  canRequest?: boolean;
+}) {
   // The forms this user may fill in (all when not given); payment links show only for those.
   const may = (n: number) => !forms || forms.includes(n);
   const canPay = may(44);
@@ -20,6 +31,8 @@ export function Payables({ forms, canReschedule = true, canSetUp = false }: { fo
   const [kinds, setKinds] = useState<Set<PayableKind>>(new Set(PAYABLE_KINDS.map((k) => k.kind)));
   const [open, setOpen] = useState<Set<string>>(new Set(["overdue", "week"]));
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [requesting, setRequesting] = useState(false);
+  const [requestMessage, setRequestMessage] = useState<string | null>(null);
   const items = useMemo(() => (data?.items ?? []).filter((i) => kinds.has(i.kind)), [data, kinds]);
   if (error) return <p className="error">{error}</p>;
   if (!data) return <p className="muted">Loading…</p>;
@@ -34,8 +47,12 @@ export function Payables({ forms, canReschedule = true, canSetUp = false }: { fo
   const after30 = data.cashCents - overdue - week - month;
   const plan = weeklyPlan(items, data.cashCents, today);
   const toggleKind = (k: PayableKind) => setKinds((s) => (s.has(k) ? new Set([...s].filter((x) => x !== k)) : new Set([...s, k])));
-  const payable = (i: PayableItem) => canPay && (i.key.startsWith("bill:") || i.key.startsWith("inst:")) && toPay(i) > 0;
-  const chosen = (data.items ?? []).filter((i) => selected.has(i.key) && payable(i));
+  const requestedBy = (i: PayableItem) => data.requested?.[i.key];
+  const inTransfer = (i: PayableItem) => i.key.startsWith("bill:") || i.key.startsWith("inst:");
+  // Ticked to pay now (bills and installments, one transfer) or to request (rent months too).
+  const payable = (i: PayableItem) => toPay(i) > 0 && !requestedBy(i) && ((canPay && inTransfer(i)) || (canRequest && (inTransfer(i) || i.key.startsWith("rent:"))));
+  const ticked = (data.items ?? []).filter((i) => selected.has(i.key) && payable(i));
+  const chosen = ticked.filter(inTransfer);
   const chosenBooks = new Set(chosen.map((i) => i.book));
   const toggleSelect = (k: string) => setSelected((s) => (s.has(k) ? new Set([...s].filter((x) => x !== k)) : new Set([...s, k])));
   const toggleOpen = (k: string) => setOpen((s) => (s.has(k) ? new Set([...s].filter((x) => x !== k)) : new Set([...s, k])));
@@ -121,20 +138,46 @@ export function Payables({ forms, canReschedule = true, canSetUp = false }: { fo
 
       <div className="card">
         <h2>Bills by due date</h2>
-        <p className="muted small">Tick several to pay them in one transfer (e.g. everything on one owner's cards, SPayLater and card loans, paid to that owner). Store and Commissary bills can go in the same transfer.</p>
-        {chosen.length > 0 && (
-          <div className="notice row-actions" style={{ position: "sticky", top: 0, zIndex: 2 }}>
-            <strong>
-              {chosen.length} selected · {peso(chosen.reduce((s, i) => s + toPay(i), 0))}
-            </strong>
-            <span className="spacer" />
-            {chosenBooks.size > 1 && <span className="muted small">Store and Commissary together</span>}
-            <Link className="button" to={combinedLink(chosen)}>
-              Pay selected in one transfer
-            </Link>
-            <button type="button" className="link" onClick={() => setSelected(new Set())}>
-              Clear
-            </button>
+        <p className="muted small">
+          Tick several to pay them in one transfer (e.g. everything on one owner's cards, SPayLater and card loans, paid to that owner). Store and Commissary bills can go in the same transfer.
+          {canRequest && " Or tick them and Request payment: an Owner checks the request and pays it. A payable already requested or paid can't be requested again."}
+        </p>
+        {requestMessage && <p className="notice">{requestMessage}</p>}
+        {ticked.length > 0 && (
+          <div className="notice" style={{ position: "sticky", top: 0, zIndex: 2 }}>
+            <div className="row-actions">
+              <strong>
+                {ticked.length} selected · {peso(ticked.reduce((s, i) => s + toPay(i), 0))}
+              </strong>
+              <span className="spacer" />
+              {chosenBooks.size > 1 && <span className="muted small">Store and Commissary together</span>}
+              {canRequest && (
+                <button type="button" className="secondary" onClick={() => setRequesting(true)}>
+                  Request payment
+                </button>
+              )}
+              {canPay && chosen.length === ticked.length && (
+                <Link className="button" to={combinedLink(chosen)}>
+                  Pay selected in one transfer
+                </Link>
+              )}
+              <button type="button" className="link" onClick={() => setSelected(new Set())}>
+                Clear
+              </button>
+            </div>
+            {requesting && (
+              <RequestForm
+                items={ticked}
+                onDone={(msg) => {
+                  setRequesting(false);
+                  if (msg) {
+                    setRequestMessage(msg);
+                    setSelected(new Set());
+                    reload();
+                  }
+                }}
+              />
+            )}
           </div>
         )}
         <div className="table-wrap">
@@ -189,6 +232,14 @@ export function Payables({ forms, canReschedule = true, canSetUp = false }: { fo
                           <td>
                             {i.label}
                             {i.pendingCents > 0 && <div className="small muted">{peso(i.pendingCents)} in a payment waiting for approval</div>}
+                            {requestedBy(i) && (
+                              <div className="small">
+                                <Link to="/payment-requests">
+                                  <span className="badge info">Requested #{requestedBy(i)!.requestId}</span>
+                                </Link>{" "}
+                                <span className="muted">by {requestedBy(i)!.by}</span>
+                              </div>
+                            )}
                           </td>
                           <td className="num">{peso(toPay(i))}</td>
                           <td>
@@ -518,4 +569,60 @@ function addDaysIso(date: string, days: number) {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+/** Asks an Owner to pay the ticked payables. */
+function RequestForm({ items, onDone }: { items: PayableItem[]; onDone: (message: string | null) => void }) {
+  const accounts = useAccounts();
+  const [neededBy, setNeededBy] = useState("");
+  const [paidFrom, setPaidFrom] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const banks = accounts.filter((a) => a.isCashAccount && !a.isHeader && a.active);
+  const rent = items.filter((i) => i.key.startsWith("rent:")).length;
+
+  async function send() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ ids: number[] }>("/payment-requests", {
+        method: "POST",
+        body: JSON.stringify({ items: items.map((i) => ({ key: i.key, amount: toPay(i) / 100 })), neededBy: neededBy || undefined, suggestedPaidFrom: paidFrom || undefined, note }),
+      });
+      onDone(`Sent payment request${r.ids.length > 1 ? "s" : ""} ${r.ids.map((id) => `#${id}`).join(", ")} to the Owners.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not send the request");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div style={{ marginTop: "0.6rem" }}>
+      <div className="grid3">
+        <label>
+          Needed by
+          <input type="date" value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />
+        </label>
+        <label>
+          Pay from (suggestion)
+          <AccountSearch accounts={banks} value={paidFrom} onChange={setPaidFrom} placeholder="Optional" />
+        </label>
+        <label>
+          Note to the Owners
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. supplier is waiting for this today" />
+        </label>
+      </div>
+      {rent > 0 && items.length > rent && <p className="muted small">Rent is paid on its own, so this sends one request for the bills and one for each rent month.</p>}
+      {error && <p className="error">{error}</p>}
+      <div className="row-actions">
+        <button disabled={busy} onClick={send}>
+          Send request
+        </button>
+        <button className="link" disabled={busy} onClick={() => onDone(null)}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
 }

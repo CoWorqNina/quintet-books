@@ -38,6 +38,8 @@ export interface PayablesSummary {
   items: PayableItem[];
   /** Rent and other recurring payments, month by month. */
   recurring: { payment: RecurringPayment; months: RecurringMonth[] }[];
+  /** Payables already in an open payment request, by item key. */
+  requested: Record<string, { requestId: number; status: string; by: string; cents: number }>;
 }
 
 export type BucketKey = "overdue" | "week" | "month" | "later" | "none";

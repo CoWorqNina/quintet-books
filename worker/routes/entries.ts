@@ -11,6 +11,7 @@ import { badRequest, dbError, forbidden } from "../db";
 import type { AppContext } from "../env";
 import { canBatchApprove, ENTRY_SELECT, getUserNames, toJournalEntry, withReversals } from "../journal";
 import { serviceClient } from "../supabase";
+import { payRequest } from "./paymentRequests";
 import { templateContext } from "../templateContext";
 import { cleanAttachments } from "./attachments";
 
@@ -19,7 +20,7 @@ export const entries = new Hono<AppContext>();
 // New entry from a template. The server rebuilds the lines itself from the submitted values.
 entries.post("/", async (c) => {
   const user = c.get("user");
-  const body = await c.req.json<{ template: number; book?: Book; profitCenter: "GGC" | "The Nest"; values: Values }>();
+  const body = await c.req.json<{ template: number; book?: Book; profitCenter: "GGC" | "The Nest"; values: Values; paymentRequestId?: number }>();
   const template = getTemplate(Number(body.template));
   if (!template) badRequest("Unknown transaction type.");
   if (!canUseTemplate(template, user.role)) forbidden(`Your role can't enter ${template.name}.`);
@@ -38,6 +39,21 @@ entries.post("/", async (c) => {
   const form = { template: template.number, book, profitCenter: ctx.profitCenter, values };
   const p_entries = drafts.map((d) => ({ ...toDbEntry(d), form }));
   const db = serviceClient(c.env);
+  if (body.paymentRequestId) {
+    // Paying a payment request: the Owner's payment is linked to the request and approved.
+    const create = async (): Promise<number[]> => {
+      if (register) {
+        const { data, error } = await db.rpc("create_entries_with_register", { p_user: user.id, p_entries, p_register: register });
+        dbError(error);
+        return data.entry_ids;
+      }
+      const { data, error } = await db.rpc("create_entries", { p_user: user.id, p_entries, p_submit: true });
+      dbError(error);
+      return data;
+    };
+    const paid = await payRequest(db, user, Number(body.paymentRequestId), template.number, create);
+    return c.json({ entryIds: paid.entryIds, approved: paid.approved });
+  }
   if (register) {
     // Asset, prepaid or loan entries create their schedule record in the same transaction.
     const { data, error } = await db.rpc("create_entries_with_register", { p_user: user.id, p_entries, p_register: register });

@@ -49,6 +49,8 @@ export default function NewEntry({
 }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  // Paying a payment request (Payment requests → Pay): the entry is linked to it and approved.
+  const requestId = params.get("request") && !correcting && !editing ? Number(params.get("request")) : null;
   const templates = templatesFor(user.role, user.books);
   const pcs = user.profitCenters.filter((p): p is "GGC" | "The Nest" => p === "GGC" || p === "The Nest");
   const saved = correcting?.form ?? editing?.form;
@@ -107,9 +109,9 @@ export default function NewEntry({
       } else if (editing) {
         await api(`/entries/${editing.entry.id}`, { method: "PUT", body: JSON.stringify({ values }) });
       } else {
-        await api("/entries", { method: "POST", body: JSON.stringify({ template: number, book: ctx.book, profitCenter, values }) });
+        await api("/entries", { method: "POST", body: JSON.stringify({ template: number, book: ctx.book, profitCenter, values, paymentRequestId: requestId ?? undefined }) });
       }
-      navigate("/journal");
+      navigate(requestId ? "/payment-requests" : "/journal");
     } catch (e) {
       setServerError(e instanceof Error ? e.message : "Could not save");
     }
@@ -118,7 +120,13 @@ export default function NewEntry({
 
   return (
     <section className="form-page">
-      <h1>{correcting ? `Correct entry #${correcting.entry.id}` : editing ? `Edit entry #${editing.entry.id}` : "New entry"}</h1>
+      <h1>{correcting ? `Correct entry #${correcting.entry.id}` : editing ? `Edit entry #${editing.entry.id}` : requestId ? `Pay request #${requestId}` : "New entry"}</h1>
+      {requestId && (
+        <p className="notice">
+          Filled in from payment request #{requestId}. Check how it was paid (account, transfer fee, amounts) and change anything needed. Saving records the payment, approves it and marks the request
+          paid.
+        </p>
+      )}
       {editing && <p className="muted">Saving updates this entry in place and sends it for approval again.</p>}
       {correcting && (
         <div className="card">
@@ -218,7 +226,7 @@ export default function NewEntry({
  */
 function prefill(params: URLSearchParams): Values {
   const v: Values = {};
-  for (const [k, val] of params) if (!["template", "bill", "amount", "book", "items", "lines"].includes(k)) v[k] = val;
+  for (const [k, val] of params) if (!["template", "bill", "amount", "book", "items", "lines", "request"].includes(k)) v[k] = val;
   // Item lines (Payables → Pay rent): lines=[{"account":"6200","amount":"30000.00","profitCenter":"GGC"}]
   const lines = params.get("lines");
   if (lines) {

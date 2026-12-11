@@ -10,6 +10,7 @@ import { clearCache, createRecords, getAccounts, getParties, getRecurring, type 
 import { badRequest, dbError, forbidden } from "../db";
 import type { AppContext } from "../env";
 import { loadOpenBills, OTHER_PAYABLES } from "../openBills";
+import { getUserNames } from "../journal";
 import { serviceClient } from "../supabase";
 
 /** Other payables shown with no due date (balance only). */
@@ -22,18 +23,23 @@ type LoanReg = { id: number; name: string; lender_name: string; account_code: st
 
 payables.get("/", async (c) => {
   if (!viewsSubLedgers(c.get("user"))) forbidden();
+  return c.json(await loadPayables(c.env));
+});
+
+/** Everything owed today, item by item, with the payables already in an open payment request. */
+export async function loadPayables(env: AppContext["Bindings"]): Promise<PayablesSummary> {
   const today = todayManila();
-  const db = serviceClient(c.env);
-  const accounts = new Map((await getAccounts(c.env)).map((a) => [a.code, a]));
+  const db = serviceClient(env);
+  const accounts = new Map((await getAccounts(env)).map((a) => [a.code, a]));
   const name = (code: string) => accounts.get(code)?.name ?? code;
   const kindOf = (a: Account | undefined): PayableKind =>
     a?.code === "2100" ? "supplier" : a?.parentCode === "2190" ? "card" : a?.parentCode === "2160" ? "spaylater" : a?.parentCode === REIMBURSEMENTS ? "reimbursement" : "other";
 
   const cashCodes = [...accounts.values()].filter((a) => a.isCashAccount && !a.isHeader).map((a) => a.code);
   const loanCodes = [...accounts.values()].filter((a) => a.parentCode === "2200" && a.type === "Liability" && !NOT_LOANS.has(a.code)).map((a) => a.code);
-  const recurringList = (await getRecurring(c.env)).filter((r) => r.active && isMonth(r.trackFrom));
+  const recurringList = (await getRecurring(env)).filter((r) => r.active && isMonth(r.trackFrom));
   const [bills, regs, balances, movementsFor] = await Promise.all([
-    loadOpenBills(c.env, today),
+    loadOpenBills(env, today),
     db.rpc("registers_overview"),
     db.from("account_period_balances").select("book, account_code, debits, credits").in("account_code", [...cashCodes, ...loanCodes, ...OTHER_PAYABLES]),
     loadRecurringMovements(db, recurringList),
@@ -145,9 +151,24 @@ payables.get("/", async (c) => {
   }
 
   const cashCents = [...bal].filter(([k]) => cashCodes.includes(k.split("|")[1])).reduce((s, [, v]) => s - v, 0);
-  const out: PayablesSummary = { asOf: today, cashCents, items, recurring };
-  return c.json(out);
-});
+  const requested = await openRequestItems(db);
+  return { asOf: today, cashCents, items, recurring, requested };
+}
+
+/** Payables in an open payment request (Requested, or its payment waiting for approval). */
+export async function openRequestItems(db: ReturnType<typeof serviceClient>): Promise<PayablesSummary["requested"]> {
+  const { data, error } = await db
+    .from("payment_request_items")
+    .select("item_key, amount, payment_requests!inner(id, status, requested_by)")
+    .eq("active", true);
+  dbError(error);
+  const names = await getUserNames(db);
+  const out: PayablesSummary["requested"] = {};
+  for (const r of (data ?? []) as unknown as { item_key: string; amount: number; payment_requests: { id: number; status: string; requested_by: string } }[]) {
+    out[r.item_key] = { requestId: r.payment_requests.id, status: r.payment_requests.status, by: names.get(r.payment_requests.requested_by) ?? "Unknown", cents: Math.round(Number(r.amount) * 100) };
+  }
+  return out;
+}
 
 /**
  * Movements on each recurring payment's expense account (entries waiting for approval or

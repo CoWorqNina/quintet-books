@@ -13,6 +13,7 @@ import Home from "./pages/Home";
 import Journal from "./pages/Journal";
 import Ledger from "./pages/Ledger";
 import { Payables } from "./pages/Payables";
+import PaymentRequests from "./pages/PaymentRequests";
 import { CashReceivables } from "./pages/CashReceivables";
 import ManagementReport from "./pages/ManagementReport";
 import MonthEnd from "./pages/MonthEnd";
@@ -73,6 +74,8 @@ export default function App() {
   // Supervisors approve expenses and payables; they and Admins see the payables and sub-ledgers.
   const canApprove = isOwner || user.role === "Supervisor";
   const seesSubLedgers = canView || user.role === "Supervisor" || user.role === "Admin";
+  // Requests for payment: asked for by Admins, Supervisors, Partners and Owners; paid by an Owner.
+  const canRequestPayment = ["Owner", "Partner", "Supervisor", "Admin", "Accountant"].includes(user.role);
   const myForms = templatesFor(user.role, user.books).map((t) => t.number);
 
   return (
@@ -92,6 +95,7 @@ export default function App() {
           <NavLink to="/journal">Journal</NavLink>
           {canView && <NavLink to="/cash">Cash Register</NavLink>}
           {seesSubLedgers && <NavLink to="/payables">Payables</NavLink>}
+          {canRequestPayment && <NavLink to="/payment-requests">Payment requests</NavLink>}
           {canView && <NavLink to="/report">Report</NavLink>}
           {canView && <NavLink to="/statements">Statements</NavLink>}
           {canView ? <NavLink to="/ledger">Ledger</NavLink> : seesSubLedgers && <NavLink to="/ledger/sub">Sub-ledgers</NavLink>}
@@ -129,7 +133,8 @@ export default function App() {
           {isBooks && <Route path="/registers" element={<Registers user={user} />} />}
           {canView && <Route path="/ledger/*" element={<Ledger />} />}
           {!canView && seesSubLedgers && <Route path="/ledger/*" element={<Ledger subOnly />} />}
-          {seesSubLedgers && <Route path="/payables" element={<Payables forms={myForms} canReschedule={myForms.includes(45)} canSetUp={user.role === "Owner"} />} />}
+          {seesSubLedgers && <Route path="/payables" element={<Payables forms={myForms} canReschedule={myForms.includes(45)} canSetUp={user.role === "Owner"} canRequest={canRequestPayment} />} />}
+          {canRequestPayment && <Route path="/payment-requests" element={<PaymentRequests isOwner={isOwner} />} />}
           {canView && <Route path="/cash" element={<CashReceivables />} />}
           {canView && <Route path="/statements/*" element={<Statements />} />}
           {canView && <Route path="/report" element={<ManagementReport />} />}
