@@ -17,4 +17,11 @@ select pg_temp.check((select active from payment_request_items where request_id 
 
 select pg_temp.expect_error(format('update payment_requests set status = %L where id = %s', 'Rejected', :r2), 'rejection_has_reason');
 
+-- The app server (service_role, not a superuser) can read and write the tables
+set role service_role;
+insert into payment_requests (kind, pay_to, total, requested_by) values ('bills', 'Supplier', 10, :nina) returning id as r3 \gset
+insert into payment_request_items (request_id, item_key, amount) values (:r3, 'bill:99', 10);
+select pg_temp.check((select count(*) = 1 from payment_request_items pi join payment_requests p on p.id = pi.request_id where pi.item_key = 'bill:99'), 'service_role reads and writes payment requests');
+reset role;
+
 select 'ALL PAYMENT REQUEST TESTS PASSED' as result;
