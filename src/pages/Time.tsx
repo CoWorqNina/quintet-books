@@ -757,20 +757,20 @@ function Deductions({ e, from, canEdit, onSaved }: { e: PayrollEmployee; from: s
     }
   }
   if (!e.partyId) return <p className="muted small">Link {e.name} to the People list in Staff to see what they owe.</p>;
-  if (!e.deductions.length) return <p className="muted small">{e.name} owes nothing on food charges, cash advances or shortages.</p>;
+  if (!e.deductions.length) return <p className="muted small">{e.name} owes nothing on food charges, cash advances or shortages in the approved entries.</p>;
   return (
     <div className="narrow-left">
       <table className="lines">
         <thead>
           <tr>
-            <th>Owes</th>
+            <th>Owes · approved entries</th>
             <th className="num">Balance</th>
             <th className="num">Deduct this payday</th>
             <th />
           </tr>
         </thead>
         <tbody>
-          {e.deductions.map((d) => (
+          {e.deductions.map((d) => [
             <tr key={`${d.book}${d.accountCode}`}>
               <td>
                 {d.accountName} <span className="muted small">· {d.book}</span>
@@ -802,8 +802,17 @@ function Deductions({ e, from, canEdit, onSaved }: { e: PayrollEmployee; from: s
                   <span className="muted small">{d.amountCents >= d.balanceCents ? "full balance" : d.accountCode === "1242" && e.advancePerPaydayCents !== null && d.amountCents <= e.advancePerPaydayCents ? "fixed per payday" : "as much as the pay covers"}</span>
                 )}
               </td>
-            </tr>
-          ))}
+            </tr>,
+            ...(d.entries ?? []).map((x, i) => (
+              <tr key={`${d.book}${d.accountCode}-${x.entryId}-${i}`} className="from-books">
+                <td colSpan={2} className="small muted">
+                  {fmtDay(x.date, { month: "short", day: "numeric", year: "numeric" })} · Entry #{x.entryId} · {x.description}
+                </td>
+                <td className={`num small${x.cents < 0 ? " muted" : ""}`}>{x.cents < 0 ? `−${formatPeso(-x.cents)} paid` : formatPeso(x.cents)}</td>
+                <td />
+              </tr>
+            )),
+          ])}
         </tbody>
       </table>
       {message && <p className="error small">{message}</p>}

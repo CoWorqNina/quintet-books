@@ -218,3 +218,6 @@ table.sheet tfoot td { font-weight: 600; padding: 0.4rem; }
 .employee-shell .topbar nav { display: none; }
 select.warn { border-color: var(--warn, #c77700); background: #fff8eb; }
 tr.detail td { background: #faf8f3; padding: 0.5rem 1rem 0.9rem; }
+tr.from-books td { padding-top: 0.15rem; padding-bottom: 0.15rem; border-top: 0; }
+tr.from-books td:first-child { padding-left: 1.5rem; }
+tr.detail .narrow-left { max-width: 52rem; }

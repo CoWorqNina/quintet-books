@@ -11,7 +11,7 @@ import { loadShifts } from "./timeclock";
 // employee receivables (1241-1244: shortages, cash advances, food charges, others), read from the
 // books through the employee's link to the People list.
 
-type Line = { book: Book; account_code: string; party_id: string | null; party_name: string | null; entry_id: number; debit: number; credit: number };
+type Line = { book: Book; account_code: string; party_id: string | null; party_name: string | null; entry_id: number; entry_date: string; description: string | null; debit: number; credit: number };
 
 /**
  * What each person owes on each employee receivable at the end of the period, by book. The
@@ -29,16 +29,31 @@ async function receivableBalances(env: Env, db: SupabaseClient, period: PayPerio
   dbError(lines.error);
   dbError(own.error);
   const skip = new Set((own.data ?? []).map((e) => Number(e.id)));
-  const byParty = new Map<string, { name: string; rows: Map<string, { book: Book; accountCode: string; accountName: string; balanceCents: number }> }>();
+  type Row = { book: Book; accountCode: string; accountName: string; balanceCents: number; entries: NonNullable<DeductionLine["entries"]> };
+  const byParty = new Map<string, { name: string; rows: Map<string, Row> }>();
   for (const l of (lines.data ?? []) as Line[]) {
     if (!l.party_id || skip.has(Number(l.entry_id))) continue;
     const p = byParty.get(l.party_id) ?? { name: l.party_name ?? l.party_id, rows: new Map() };
     const k = `${l.book}|${l.account_code}`;
-    const r = p.rows.get(k) ?? { book: l.book, accountCode: l.account_code, accountName: names.get(l.account_code) ?? l.account_code, balanceCents: 0 };
-    r.balanceCents += toCents(Number(l.debit)) - toCents(Number(l.credit));
+    const r = p.rows.get(k) ?? { book: l.book, accountCode: l.account_code, accountName: names.get(l.account_code) ?? l.account_code, balanceCents: 0, entries: [] };
+    const cents = toCents(Number(l.debit)) - toCents(Number(l.credit));
+    r.balanceCents += cents;
+    r.entries.push({ entryId: Number(l.entry_id), date: l.entry_date, description: l.description ?? "", cents });
     p.rows.set(k, r);
     byParty.set(l.party_id, p);
   }
+  // Newest first, and only as far back as explains the balance (older items were paid back).
+  for (const p of byParty.values())
+    for (const r of p.rows.values()) {
+      r.entries.reverse();
+      let left = r.balanceCents;
+      let n = 0;
+      while (n < r.entries.length && left > 0) {
+        left -= Math.max(0, r.entries[n].cents);
+        n++;
+      }
+      r.entries = r.entries.slice(0, Math.max(n, 1)).slice(0, 25);
+    }
   return byParty;
 }
 

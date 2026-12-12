@@ -243,6 +243,8 @@ export interface DeductionLine {
   amountCents: number;
   /** True when the admin team set the amount; otherwise it's the default (as much of the balance as the pay covers). */
   chosen: boolean;
+  /** The approved entries behind the balance, newest first: charges and advances (+) and what was paid back (−). */
+  entries?: { entryId: number; date: string; description: string; cents: number }[];
 }
 export interface PayrollEmployee {
   employeeId: number;
@@ -276,7 +278,7 @@ export const CASH_ADVANCES = "1242";
  * as the pay still covers it.
  */
 export function planDeductions(
-  balances: { book: Book; accountCode: string; accountName: string; balanceCents: number }[],
+  balances: { book: Book; accountCode: string; accountName: string; balanceCents: number; entries?: DeductionLine["entries"] }[],
   chosen: Map<string, number>,
   payCents: number,
   advancePerPaydayCents: number | null = null,
