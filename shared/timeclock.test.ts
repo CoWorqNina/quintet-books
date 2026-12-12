@@ -108,3 +108,16 @@ describe("planDeductions", () => {
     expect(planDeductions([bal("1243", 300)], new Map(), 0)[0].amountCents).toBe(0);
   });
 });
+
+describe("planDeductions with a fixed cash advance per payday", () => {
+  const bal = (accountCode: string, pesos: number, book: "Store" | "Commissary" = "Store") => ({ book, accountCode, accountName: accountCode, balanceCents: pesos * 100 });
+  it("takes the fixed amount, across books, never more than owed", () => {
+    const d = planDeductions([bal("1242", 300, "Commissary"), bal("1242", 3000), bal("1243", 200)], new Map(), 500000, 50000);
+    expect(d.map((x) => [x.accountCode, x.book, x.amountCents])).toEqual([["1243", "Store", 20000], ["1242", "Commissary", 30000], ["1242", "Store", 20000]]);
+    expect(planDeductions([bal("1242", 200)], new Map(), 500000, 50000)[0].amountCents).toBe(20000);
+  });
+  it("still stops at the pay, and a chosen amount wins", () => {
+    expect(planDeductions([bal("1242", 3000)], new Map(), 30000, 50000)[0].amountCents).toBe(30000);
+    expect(planDeductions([bal("1242", 3000)], new Map([["Store|1242", 100000]]), 500000, 50000)[0].amountCents).toBe(100000);
+  });
+});

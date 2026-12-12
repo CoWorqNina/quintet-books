@@ -583,7 +583,7 @@ function Payroll({ canRecord, canEdit }: { canRecord: boolean; canEdit: boolean 
         )}
       </div>
       <p className="muted small">
-        Day rates follow the role picked at time-in; fix roles and approve overtime in the Time log. Food charges, cash advances and shortages come from the books, through each person's link to the People list (Staff tab): by default the whole balance is deducted, as far as the pay covers it, food first and cash advances last. Click a name to change an amount, e.g. to spread a cash advance over several paydays. SSS, PhilHealth, Pag-IBIG and withholding tax are added on the payroll accrual (#22).
+        Day rates follow the role picked at time-in; fix roles and approve overtime in the Time log. Food charges, cash advances and shortages come from the books, through each person's link to the People list (Staff tab): by default food charges and shortages come off in full and cash advances by each person's fixed amount per payday (set in Staff), as far as the pay covers it. Click a name to change an amount for this payday only. SSS, PhilHealth, Pag-IBIG and withholding tax are added on the payroll accrual (#22).
       </p>
       {error && <p className="error">{error}</p>}
       {data && (
@@ -795,11 +795,11 @@ function Deductions({ e, from, canEdit, onSaved }: { e: PayrollEmployee; from: s
                 {d.chosen ? (
                   canEdit && (
                     <button className="link small" onClick={() => save(d, null)}>
-                      Back to full
+                      Back to default
                     </button>
                   )
                 ) : (
-                  <span className="muted small">{d.amountCents < d.balanceCents ? "as much as the pay covers" : "full balance"}</span>
+                  <span className="muted small">{d.amountCents >= d.balanceCents ? "full balance" : d.accountCode === "1242" && e.advancePerPaydayCents !== null && d.amountCents <= e.advancePerPaydayCents ? "fixed per payday" : "as much as the pay covers"}</span>
                 )}
               </td>
             </tr>
@@ -920,6 +920,7 @@ function Staff() {
               <th>Name</th>
               <th>People list</th>
               <th>Status</th>
+              <th title="Fixed amount taken from each payday until the cash advance is paid off. Empty: the whole balance.">Cash advance / payday</th>
               {restricted.length > 0 && <th>Also allowed</th>}
               <th>Tablet code</th>
               <th>Employee login</th>
@@ -950,6 +951,24 @@ function Staff() {
                     <option>Regular</option>
                     <option>Probationary</option>
                   </select>
+                </td>
+                <td>
+                  <input
+                    className="rate"
+                    inputMode="decimal"
+                    placeholder="Whole balance"
+                    key={`${e.id}-${e.advancePerPaydayCents}`}
+                    defaultValue={e.advancePerPaydayCents === null ? "" : (e.advancePerPaydayCents / 100).toFixed(2)}
+                    aria-label={`${e.fullName} cash advance per payday`}
+                    onKeyDown={(x) => x.key === "Enter" && x.currentTarget.blur()}
+                    onBlur={(x) => {
+                      const text = x.target.value.replace(/,/g, "").trim();
+                      const was = e.advancePerPaydayCents === null ? "" : (e.advancePerPaydayCents / 100).toFixed(2);
+                      if (text === was || (text && Number(text).toFixed(2) === was)) return;
+                      if (text && !(Number(text) >= 0)) return setMessage("Enter an amount, or leave it empty.");
+                      call(`/time/employees/${e.id}`, "PATCH", { advancePerPayday: text ? Number(text) : null }, text ? `${e.fullName}: ${formatPeso(Math.round(Number(text) * 100))} off each payday until their cash advance is paid.` : `${e.fullName}: the whole cash advance balance comes off the next payday.`);
+                    }}
+                  />
                 </td>
                 {restricted.length > 0 && (
                   <td>

@@ -3,6 +3,7 @@ import type { AppUser } from "../../shared/types";
 import { addDays, manilaDate, mondayOf, parseShiftTime, periodOf, type TimeEmployee } from "../../shared/timeclock";
 import { badRequest, dbError, forbidden } from "../db";
 import type { AppContext } from "../env";
+import { toCents } from "../../shared/money";
 import { getParties } from "../airtable";
 import { buildPayroll } from "../payroll";
 import { serviceClient } from "../supabase";
@@ -76,11 +77,12 @@ time.get("/employees", async (c) => {
     locked: !!e.locked_until && Date.parse(e.locked_until) > Date.now(),
     loginEmail: e.user_id ? emails.get(e.user_id) ?? null : null,
     partyId: e.party_id ?? null,
+    advancePerPaydayCents: e.advance_per_payday === null || e.advance_per_payday === undefined ? null : toCents(Number(e.advance_per_payday)),
   }));
   return c.json(out);
 });
 
-type EmployeeInput = { fullName?: string; status?: string; extraRoles?: string[]; active?: boolean; partyId?: string | null };
+type EmployeeInput = { fullName?: string; status?: string; extraRoles?: string[]; active?: boolean; partyId?: string | null; advancePerPayday?: number | null };
 
 // Links an employee to their Employee record in the People list (one person, one link).
 async function checkParty(env: AppContext["Bindings"], db: ReturnType<typeof serviceClient>, partyId: string | null | undefined, employeeId?: number) {
@@ -108,6 +110,10 @@ function employeeColumns(b: EmployeeInput) {
   }
   if (b.active !== undefined) cols.active = !!b.active;
   if (b.partyId !== undefined) cols.party_id = b.partyId || null;
+  if (b.advancePerPayday !== undefined) {
+    if (b.advancePerPayday !== null && !(Number(b.advancePerPayday) >= 0)) badRequest("Enter the cash advance deduction per payday, or leave it empty.");
+    cols.advance_per_payday = b.advancePerPayday === null ? null : Math.round(Number(b.advancePerPayday) * 100) / 100;
+  }
   return cols;
 }
 

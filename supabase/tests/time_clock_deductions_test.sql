@@ -10,6 +10,12 @@ begin
     raise exception 'two employees linked to one party';
   exception when unique_violation then null;
   end;
+  update employees set advance_per_payday = 500 where id = emp;
+  begin
+    update employees set advance_per_payday = -1 where id = emp;
+    raise exception 'negative advance per payday allowed';
+  exception when check_violation then null;
+  end;
   insert into payroll_deductions (period_from, employee_id, book, account_code, amount) values ('2026-12-01', emp, 'Store', '1242', 500);
   insert into payroll_deductions (period_from, employee_id, book, account_code, amount) values ('2026-12-01', emp, 'Store', '1242', 300)
     on conflict (period_from, employee_id, book, account_code) do update set amount = excluded.amount;

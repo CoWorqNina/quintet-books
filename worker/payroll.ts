@@ -45,7 +45,7 @@ async function receivableBalances(env: Env, db: SupabaseClient, period: PayPerio
 export async function buildPayroll(env: Env, db: SupabaseClient, period: PayPeriod, onlyEmployee?: number): Promise<PayrollSummary> {
   const [rows, emps, chosen, balances, parties] = await Promise.all([
     loadShifts(db, period.from, period.to, onlyEmployee),
-    db.from("employees").select("id, full_name, status, party_id").order("full_name"),
+    db.from("employees").select("id, full_name, status, party_id, advance_per_payday").order("full_name"),
     db.from("payroll_deductions").select("employee_id, book, account_code, amount").eq("period_from", period.from),
     receivableBalances(env, db, period),
     getParties(env),
@@ -71,16 +71,17 @@ export async function buildPayroll(env: Env, db: SupabaseClient, period: PayPeri
     acct.set(k, a);
   }
 
-  type E = { id: number; full_name: string; status: string; party_id: string | null };
+  type E = { id: number; full_name: string; status: string; party_id: string | null; advance_per_payday: number | string | null };
   const all = (emps.data ?? []) as E[];
   const employees = all
     .filter((e) => byEmp.has(e.id))
     .map((e) => {
       const summary = summarize(byEmp.get(e.id)!.map((r) => r.pay));
       const owed = e.party_id ? [...(balances.get(e.party_id)?.rows.values() ?? [])] : [];
-      const deductions: DeductionLine[] = planDeductions(owed, chosenBy.get(e.id) ?? new Map(), summary.payCents);
+      const advancePerPaydayCents = e.advance_per_payday === null ? null : toCents(Number(e.advance_per_payday));
+      const deductions: DeductionLine[] = planDeductions(owed, chosenBy.get(e.id) ?? new Map(), summary.payCents, advancePerPaydayCents);
       const deductionCents = deductions.reduce((s, d) => s + d.amountCents, 0);
-      return { employeeId: e.id, name: e.full_name, status: e.status, partyId: e.party_id, summary, deductions, deductionCents, netCents: summary.payCents - deductionCents };
+      return { employeeId: e.id, name: e.full_name, status: e.status, partyId: e.party_id, advancePerPaydayCents, summary, deductions, deductionCents, netCents: summary.payCents - deductionCents };
     });
 
   const linked = new Set(all.map((e) => e.party_id).filter(Boolean));

@@ -228,6 +228,8 @@ export interface TimeEmployee {
   loginEmail: string | null;
   /** Their Employee record in the People list (Airtable record ID). */
   partyId: string | null;
+  /** Fixed cash advance deduction per payday, in centavos; null = the whole balance. */
+  advancePerPaydayCents: number | null;
 }
 
 /** One receivable (food charges, cash advance, shortages…) to take out of an employee's pay. */
@@ -248,6 +250,8 @@ export interface PayrollEmployee {
   status: string;
   /** Their Employee record in the People list, where food charges and cash advances are tracked. */
   partyId: string | null;
+  /** Fixed cash advance deduction per payday, in centavos; null = the whole balance. */
+  advancePerPaydayCents: number | null;
   summary: PaySummary;
   deductions: DeductionLine[];
   deductionCents: number;
@@ -262,25 +266,33 @@ const orderOf = (code: string) => {
   return i < 0 ? DEDUCTION_ORDER.length - 1 : i;
 };
 
+/** Cash advances are paid back a fixed amount each payday (set per employee). */
+export const CASH_ADVANCES = "1242";
+
 /**
  * What to deduct from one employee's pay this period. A chosen amount (keyed "book|account") is
- * used as set, but never more than the balance; anything not chosen defaults to the full balance,
- * as far as the pay still covers it.
+ * used as set, but never more than the balance. Anything not chosen defaults to the full balance,
+ * except cash advances when the employee has a fixed amount per payday; either way, only as far
+ * as the pay still covers it.
  */
 export function planDeductions(
   balances: { book: Book; accountCode: string; accountName: string; balanceCents: number }[],
   chosen: Map<string, number>,
   payCents: number,
+  advancePerPaydayCents: number | null = null,
 ): DeductionLine[] {
   let left = Math.max(0, payCents);
+  let advanceLeft = advancePerPaydayCents ?? Infinity;
   return balances
     .filter((b) => b.balanceCents > 0)
     .sort((a, b) => orderOf(a.accountCode) - orderOf(b.accountCode) || a.book.localeCompare(b.book))
     .map((b) => {
       const key = `${b.book}|${b.accountCode}`;
       const set = chosen.get(key);
-      const amountCents = set !== undefined ? Math.min(set, b.balanceCents) : Math.min(b.balanceCents, left);
+      const cap = b.accountCode === CASH_ADVANCES ? advanceLeft : Infinity;
+      const amountCents = set !== undefined ? Math.min(set, b.balanceCents) : Math.min(b.balanceCents, left, cap);
       left = Math.max(0, left - amountCents);
+      if (b.accountCode === CASH_ADVANCES) advanceLeft = Math.max(0, advanceLeft - amountCents);
       return { ...b, amountCents, chosen: set !== undefined };
     });
 }
