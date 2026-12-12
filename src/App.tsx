@@ -24,6 +24,8 @@ import NewEntry, { CorrectEntry, EditEntry } from "./pages/NewEntry";
 import Registers from "./pages/Registers";
 import Statements from "./pages/Statements";
 import Users from "./pages/Users";
+import Time from "./pages/Time";
+import MyTime from "./pages/MyTime";
 import Parties from "./pages/Parties";
 import SetPassword from "./pages/SetPassword";
 
@@ -32,6 +34,8 @@ export default function App() {
   const [recovering, setRecovering] = useState(false);
   const [user, setUser] = useState<AppUser | null>(null);
   const [userError, setUserError] = useState<string | null>(null);
+  // Linked to an employee on the time clock: shows "My time" (own time-ins and pay).
+  const [isEmployee, setIsEmployee] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -46,6 +50,10 @@ export default function App() {
     setUser(null);
     setUserError(null);
     if (!session) return;
+    setIsEmployee(false);
+    api<{ employeeId: number }>("/my/profile")
+      .then(() => setIsEmployee(true))
+      .catch(() => setIsEmployee(false));
     api<AppUser>("/me")
       .then(setUser)
       .catch((e: unknown) => setUserError(e instanceof ApiRequestError ? e.message : "Could not load your account"));
@@ -64,6 +72,29 @@ export default function App() {
   }
   if (!user) return <p className="center muted">Loading your account…</p>;
 
+  // Employee logins: only their own time-ins and pay.
+  if (user.role === "Employee") {
+    return (
+      <div className="shell employee-shell">
+        <header className="topbar no-print">
+          <span className="brand">
+            <img src="/logo.png" alt="Go Go Chicken" />
+            <span>My time</span>
+          </span>
+          <span className="who">
+            {user.fullName}
+            <button className="link" onClick={() => supabase.auth.signOut()}>
+              Sign out
+            </button>
+          </span>
+        </header>
+        <main>
+          <MyTime />
+        </main>
+      </div>
+    );
+  }
+
   const canReport = DAILY_REPORT_ROLES.includes(user.role);
   const canEnter = templatesFor(user.role, user.books).length > 0;
   const isOwner = user.role === "Owner";
@@ -77,6 +108,8 @@ export default function App() {
   // Requests for payment: asked for by Admins, Supervisors, Partners and Owners; paid by an Owner.
   const canRequestPayment = ["Owner", "Partner", "Supervisor", "Admin", "Accountant"].includes(user.role);
   const myForms = templatesFor(user.role, user.books).map((t) => t.number);
+  // Time clock: run by Admins, Supervisors and Owners; the Accountant can look.
+  const seesTime = ["Owner", "Supervisor", "Admin", "Accountant"].includes(user.role);
 
   return (
     <div className="shell">
@@ -105,6 +138,8 @@ export default function App() {
           {isBooks && <NavLink to="/registers">Registers</NavLink>}
           <NavLink to="/parties">People</NavLink>
           <NavLink to="/accounts">Accounts</NavLink>
+          {seesTime && <NavLink to="/time">Time clock</NavLink>}
+          {isEmployee && <NavLink to="/my-time">My time</NavLink>}
           {isOwner && <NavLink to="/users">Users</NavLink>}
         </nav>
         <span className="who">
@@ -139,6 +174,8 @@ export default function App() {
           {canView && <Route path="/statements/*" element={<Statements />} />}
           {canView && <Route path="/report" element={<ManagementReport />} />}
           {isOwner && <Route path="/users" element={<Users user={user} />} />}
+          {seesTime && <Route path="/time/*" element={<Time user={user} />} />}
+          {isEmployee && <Route path="/my-time" element={<MyTime />} />}
           {(isBooks || canCount) && <Route path="/month-end/*" element={<MonthEnd user={user} />} />}
           <Route path="*" element={<p>Page not found.</p>} />
         </Routes>

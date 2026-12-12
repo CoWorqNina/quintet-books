@@ -22,6 +22,7 @@ const ROLE_HELP: Record<Role, string> = {
   Admin: "Enters any form and daily reports for approval; sees sub-ledgers and payables; can't approve",
   Staff: "Daily reports and their own entries",
   "Commissary In-charge": "Commissary entries, billings and counts",
+  Employee: "Only their own time-ins and pay (set up from Time › Staff)",
 };
 
 /** Who can sign in, with what role, books and profit centers (Owners only). */

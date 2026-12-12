@@ -195,3 +195,24 @@ table.movements td:first-child { white-space: nowrap; } table.movements td:nth-c
 .recurring { padding: 0.6rem 0; border-top: 1px solid var(--line); }
 .recurring .picker { margin: 0.35rem 0; }
 .inline-check { display: flex; gap: 0.4rem; align-items: center; }
+/* Time clock admin pages */
+.tile .label { font-size: 0.8rem; color: var(--muted); }
+.tile strong { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+table.timelog td { vertical-align: middle; }
+table.timelog tr.stale td { background: #fdf3f2; }
+table.timelog select { max-width: 13rem; padding: 0.3rem 0.4rem; font-size: 0.9rem; }
+table.timelog input[type="datetime-local"] { padding: 0.3rem; font-size: 0.85rem; }
+input.ot { width: 5rem; padding: 0.3rem 0.4rem; text-align: right; }
+input.rate { width: 6.5rem; padding: 0.3rem 0.4rem; }
+table.sheet td, table.sheet th { padding: 0; border-right: 1px solid var(--line); text-align: center; }
+table.sheet th { padding: 0.4rem 0.6rem; }
+table.sheet td:first-child, table.sheet th:first-child { text-align: left; padding: 0.4rem 0.6rem; position: sticky; left: 0; background: var(--surface); z-index: 1; }
+table.sheet th:first-child { background: #efede8; }
+table.sheet .today { background: #fff6d6; }
+table.sheet input.cell { width: 100%; min-width: 6.5rem; border: 0; border-radius: 0; background: transparent; text-align: center; padding: 0.55rem 0.4rem; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+table.sheet input.cell:focus { outline: 2px solid var(--text); outline-offset: -2px; background: #fff; }
+table.sheet input.cell.off { color: var(--muted); }
+table.sheet input.cell.bad { outline: 2px solid var(--error); outline-offset: -2px; }
+table.sheet tfoot td { font-weight: 600; padding: 0.4rem; }
+.narrow-left { max-width: 34rem; }
+.employee-shell .topbar nav { display: none; }

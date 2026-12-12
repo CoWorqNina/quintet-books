@@ -32,7 +32,7 @@ const columns = (a: Access) => ({
 });
 
 users.get("/", async (c) => {
-  const { data, error } = await serviceClient(c.env).from("app_users").select("id, email, full_name, role, books, profit_centers, active, created_at").order("full_name");
+  const { data, error } = await serviceClient(c.env).from("app_users").select("id, email, full_name, role, books, profit_centers, active, created_at").neq("role", "Employee").order("full_name");
   dbError(error);
   return c.json(
     (data ?? []).map((u) => ({ id: u.id, email: u.email, fullName: u.full_name, role: u.role, books: u.books, profitCenters: u.profit_centers, active: u.active, createdAt: u.created_at })),

@@ -226,13 +226,15 @@ export default function NewEntry({
  */
 function prefill(params: URLSearchParams): Values {
   const v: Values = {};
-  for (const [k, val] of params) if (!["template", "bill", "amount", "book", "items", "lines", "request"].includes(k)) v[k] = val;
-  // Item lines (Payables → Pay rent): lines=[{"account":"6200","amount":"30000.00","profitCenter":"GGC"}]
-  const lines = params.get("lines");
-  if (lines) {
+  for (const [k, val] of params) if (!["template", "bill", "amount", "book", "items", "lines", "gross", "request"].includes(k)) v[k] = val;
+  // Rows fields as JSON: lines (Payables → Pay rent): lines=[{"account":"6200","amount":"30000.00","profitCenter":"GGC"}];
+  // gross (Time › Payroll → payroll accrual #22): gross=[{"account":"6100","profitCenter":"GGC","amount":"12345.00"}]
+  for (const field of ["lines", "gross"]) {
+    const json = params.get(field);
+    if (!json) continue;
     try {
-      const rows = JSON.parse(lines);
-      if (Array.isArray(rows)) v.lines = rows.filter((r) => r && typeof r === "object").slice(0, 20) as Row[];
+      const rows = JSON.parse(json);
+      if (Array.isArray(rows)) v[field] = rows.filter((r) => r && typeof r === "object").slice(0, 20) as Row[];
     } catch {
       // ignore a malformed link
     }

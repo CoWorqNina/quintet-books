@@ -21,6 +21,9 @@ import { parties } from "./routes/parties";
 import { payables } from "./routes/payables";
 import { paymentRequests } from "./routes/paymentRequests";
 import { cash } from "./routes/cash";
+import { clock } from "./routes/clock";
+import { my } from "./routes/my";
+import { time } from "./routes/time";
 import { reports } from "./routes/reports";
 import { users } from "./routes/users";
 import { statements } from "./routes/statements";
@@ -39,7 +42,18 @@ app.onError((err, c) => {
 
 app.get("/health", (c) => c.json({ ok: true }));
 
+// The shared time clock tablet: its own pass, no login (see routes/clock.ts).
+app.route("/clock", clock);
+
 app.use("/*", requireUser);
+
+// Employee logins see only their own time and pay.
+app.use("/*", async (c, next) => {
+  if (c.get("user").role === "Employee" && !/^\/api\/(me|my)(\/|$)/.test(new URL(c.req.url).pathname)) {
+    forbidden("Employee logins can only see their own time and pay.");
+  }
+  await next();
+});
 
 app.get("/me", (c) => c.json(c.get("user")));
 
@@ -95,6 +109,8 @@ app.route("/parties", parties);
 app.route("/payables", payables);
 app.route("/payment-requests", paymentRequests);
 app.route("/cash", cash);
+app.route("/my", my);
+app.route("/time", time);
 app.route("/statements", statements);
 app.route("/reports", reports);
 app.route("/users", users);
