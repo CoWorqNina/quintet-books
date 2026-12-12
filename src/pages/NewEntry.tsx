@@ -226,10 +226,11 @@ export default function NewEntry({
  */
 function prefill(params: URLSearchParams): Values {
   const v: Values = {};
-  for (const [k, val] of params) if (!["template", "bill", "amount", "book", "items", "lines", "gross", "request"].includes(k)) v[k] = val;
+  for (const [k, val] of params) if (!["template", "bill", "amount", "book", "items", "lines", "gross", "deductions", "request"].includes(k)) v[k] = val;
   // Rows fields as JSON: lines (Payables → Pay rent): lines=[{"account":"6200","amount":"30000.00","profitCenter":"GGC"}];
-  // gross (Time › Payroll → payroll accrual #22): gross=[{"account":"6100","profitCenter":"GGC","amount":"12345.00"}]
-  for (const field of ["lines", "gross"]) {
+  // gross and deductions (Time clock › Payroll → payroll accrual #22): gross=[{"account":"6100","profitCenter":"GGC","amount":"12345.00"}],
+  // deductions=[{"employee":"rec…","receivable":"1243","amount":"300.00"}]
+  for (const field of ["lines", "gross", "deductions"]) {
     const json = params.get(field);
     if (!json) continue;
     try {

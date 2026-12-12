@@ -10,6 +10,8 @@ type MyTimeData = {
   period: PayPeriod;
   rows: { workDate: string; roleName: string; scheduledStart: string | null; timeIn: string; timeOut: string | null; stale: boolean; pay: DayPay }[];
   summary: PaySummary;
+  deductions: { accountName: string; amountCents: number; balanceCents: number }[];
+  netCents: number;
 };
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
@@ -74,10 +76,29 @@ export default function MyTime() {
                   <strong>{formatPeso(s.payCents)}</strong>
                 </td>
               </tr>
+              {data.deductions.map((d) => (
+                <tr key={d.accountName}>
+                  <td>
+                    Less: {d.accountName}
+                    {d.amountCents < d.balanceCents && <span className="muted small"> · {formatPeso(d.balanceCents - d.amountCents)} left after this</span>}
+                  </td>
+                  <td className="num danger">−{formatPeso(d.amountCents)}</td>
+                </tr>
+              ))}
+              {data.deductions.length > 0 && (
+                <tr className="total">
+                  <td>
+                    <strong>After deductions</strong>
+                  </td>
+                  <td className="num">
+                    <strong>{formatPeso(data.netCents)}</strong>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
           <p className="muted small">
-            Before SSS, PhilHealth, Pag-IBIG and any deductions. {unfinished && "This period isn't over yet, so the amount can still change."} {s.open > 0 && "A shift you haven't timed out of isn't counted yet."}
+            Before SSS, PhilHealth and Pag-IBIG. {unfinished && "This period isn't over yet, so the amount can still change."} {s.open > 0 && "A shift you haven't timed out of isn't counted yet."}
           </p>
         </div>
       )}

@@ -216,3 +216,5 @@ table.sheet input.cell.bad { outline: 2px solid var(--error); outline-offset: -2
 table.sheet tfoot td { font-weight: 600; padding: 0.4rem; }
 .narrow-left { max-width: 34rem; }
 .employee-shell .topbar nav { display: none; }
+select.warn { border-color: var(--warn, #c77700); background: #fff8eb; }
+tr.detail td { background: #faf8f3; padding: 0.5rem 1rem 0.9rem; }

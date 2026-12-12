@@ -226,13 +226,76 @@ export interface TimeEmployee {
   hasPin: boolean;
   locked: boolean;
   loginEmail: string | null;
+  /** Their Employee record in the People list (Airtable record ID). */
+  partyId: string | null;
+}
+
+/** One receivable (food charges, cash advance, shortages…) to take out of an employee's pay. */
+export interface DeductionLine {
+  book: Book;
+  accountCode: string;
+  accountName: string;
+  /** What the employee owes on this receivable at the end of the period (before this payroll). */
+  balanceCents: number;
+  /** What this payroll takes out. */
+  amountCents: number;
+  /** True when the admin team set the amount; otherwise it's the default (as much of the balance as the pay covers). */
+  chosen: boolean;
+}
+export interface PayrollEmployee {
+  employeeId: number;
+  name: string;
+  status: string;
+  /** Their Employee record in the People list, where food charges and cash advances are tracked. */
+  partyId: string | null;
+  summary: PaySummary;
+  deductions: DeductionLine[];
+  deductionCents: number;
+  /** Pay after deductions, before SSS, PhilHealth, Pag-IBIG and withholding tax. */
+  netCents: number;
+}
+
+/** Receivables are taken in this order when the pay doesn't cover everything: food charges, shortages, others, then cash advances. */
+const DEDUCTION_ORDER = ["1243", "1241", "1244", "1242"];
+const orderOf = (code: string) => {
+  const i = DEDUCTION_ORDER.indexOf(code);
+  return i < 0 ? DEDUCTION_ORDER.length - 1 : i;
+};
+
+/**
+ * What to deduct from one employee's pay this period. A chosen amount (keyed "book|account") is
+ * used as set, but never more than the balance; anything not chosen defaults to the full balance,
+ * as far as the pay still covers it.
+ */
+export function planDeductions(
+  balances: { book: Book; accountCode: string; accountName: string; balanceCents: number }[],
+  chosen: Map<string, number>,
+  payCents: number,
+): DeductionLine[] {
+  let left = Math.max(0, payCents);
+  return balances
+    .filter((b) => b.balanceCents > 0)
+    .sort((a, b) => orderOf(a.accountCode) - orderOf(b.accountCode) || a.book.localeCompare(b.book))
+    .map((b) => {
+      const key = `${b.book}|${b.accountCode}`;
+      const set = chosen.get(key);
+      const amountCents = set !== undefined ? Math.min(set, b.balanceCents) : Math.min(b.balanceCents, left);
+      left = Math.max(0, left - amountCents);
+      return { ...b, amountCents, chosen: set !== undefined };
+    });
 }
 
 export interface PayrollSummary {
   period: PayPeriod;
-  employees: { employeeId: number; name: string; status: string; summary: PaySummary }[];
+  employees: PayrollEmployee[];
   total: PaySummary;
   /** Gross pay by book, salary account and profit center, for the payroll accrual (#22). */
   byAccount: { book: Book; accountCode: string; profitCenter: ProfitCenter | null; cents: number }[];
+  /** Deductions by book, receivable and employee, for the payroll accrual (#22). */
+  deductions: { book: Book; accountCode: string; partyId: string; name: string; cents: number }[];
   issues: { open: number; stale: number; unscheduled: number };
+  /** Employees with shifts this period who aren't linked to the People list, so nothing can be deducted. */
+  unlinked: string[];
+  /** People who owe food charges, advances or shortages but aren't linked to anyone on the time clock. */
+  notOnClock: { name: string; cents: number }[];
 }

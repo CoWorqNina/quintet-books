@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcDay, manilaDate, manilaInstant, manilaTime, mondayOf, parseShiftTime, periodOf, rolesFor, summarize, type JobRole } from "./timeclock";
+import { calcDay, manilaDate, manilaInstant, manilaTime, mondayOf, parseShiftTime, periodOf, planDeductions, rolesFor, summarize, type JobRole } from "./timeclock";
 
 const at = (hhmm: string, date = "2026-12-14") => manilaInstant(date, hhmm);
 const cook = { dayRate: 600, shiftHours: 10, scheduledStart: at("07:00"), otApprovedHours: 0 };
@@ -88,4 +88,23 @@ describe("roles on the tablet", () => {
   it("regular staff don't see trainee, restricted or inactive roles", () => expect(rolesFor({ status: "Regular", extraRoles: [] }, roles).map((x) => x.code)).toEqual(["COOK"]));
   it("probationary staff see only trainee roles", () => expect(rolesFor({ status: "Probationary", extraRoles: [] }, roles).map((x) => x.code)).toEqual(["T-KA"]));
   it("a restricted role shows for whoever was given it", () => expect(rolesFor({ status: "Regular", extraRoles: ["ADMIN"] }, roles).map((x) => x.code)).toEqual(["COOK", "ADMIN"]));
+});
+
+describe("planDeductions", () => {
+  const bal = (accountCode: string, pesos: number, book: "Store" | "Commissary" = "Store") => ({ book, accountCode, accountName: accountCode, balanceCents: pesos * 100 });
+  it("takes full balances when the pay covers them, food first and advances last", () => {
+    const d = planDeductions([bal("1242", 1000), bal("1243", 300)], new Map(), 500000);
+    expect(d.map((x) => [x.accountCode, x.amountCents, x.chosen])).toEqual([["1243", 30000, false], ["1242", 100000, false]]);
+  });
+  it("stops at the pay when balances are more than it", () => {
+    const d = planDeductions([bal("1243", 300), bal("1242", 5000)], new Map(), 100000);
+    expect(d.map((x) => x.amountCents)).toEqual([30000, 70000]);
+  });
+  it("uses a chosen amount, capped at the balance, and skips zero balances", () => {
+    const d = planDeductions([bal("1242", 1000), bal("1243", 0), bal("1241", 50)], new Map([["Store|1242", 50000], ["Store|1241", 999999]]), 500000);
+    expect(d.map((x) => [x.accountCode, x.amountCents, x.chosen])).toEqual([["1241", 5000, true], ["1242", 50000, true]]);
+  });
+  it("deducts nothing by default when there is no pay", () => {
+    expect(planDeductions([bal("1243", 300)], new Map(), 0)[0].amountCents).toBe(0);
+  });
 });

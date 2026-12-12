@@ -1,8 +1,10 @@
 import { Hono } from "hono";
 import type { AppUser } from "../../shared/types";
-import { addDays, manilaDate, mondayOf, parseShiftTime, periodOf, summarize, type PayrollSummary, type TimeEmployee } from "../../shared/timeclock";
+import { addDays, manilaDate, mondayOf, parseShiftTime, periodOf, type TimeEmployee } from "../../shared/timeclock";
 import { badRequest, dbError, forbidden } from "../db";
 import type { AppContext } from "../env";
+import { getParties } from "../airtable";
+import { buildPayroll } from "../payroll";
 import { serviceClient } from "../supabase";
 import { hashPin, isPhotoPath, isPin, loadRoles, loadShifts, newDeviceToken, type EmployeeRow } from "../timeclock";
 
@@ -73,11 +75,23 @@ time.get("/employees", async (c) => {
     hasPin: !!e.pin_hash,
     locked: !!e.locked_until && Date.parse(e.locked_until) > Date.now(),
     loginEmail: e.user_id ? emails.get(e.user_id) ?? null : null,
+    partyId: e.party_id ?? null,
   }));
   return c.json(out);
 });
 
-type EmployeeInput = { fullName?: string; status?: string; extraRoles?: string[]; active?: boolean };
+type EmployeeInput = { fullName?: string; status?: string; extraRoles?: string[]; active?: boolean; partyId?: string | null };
+
+// Links an employee to their Employee record in the People list (one person, one link).
+async function checkParty(env: AppContext["Bindings"], db: ReturnType<typeof serviceClient>, partyId: string | null | undefined, employeeId?: number) {
+  if (partyId === undefined || partyId === null) return;
+  const party = (await getParties(env)).find((p) => p.id === partyId);
+  if (!party || party.type !== "Employee") badRequest("Choose someone from the People list with type Employee.");
+  const { data, error } = await db.from("employees").select("id, full_name").eq("party_id", partyId).maybeSingle();
+  dbError(error);
+  if (data && data.id !== employeeId) badRequest(`${party.name} is already linked to ${data.full_name}.`);
+  return party;
+}
 function employeeColumns(b: EmployeeInput) {
   const cols: Record<string, unknown> = {};
   if (b.fullName !== undefined) {
@@ -93,13 +107,15 @@ function employeeColumns(b: EmployeeInput) {
     cols.extra_roles = b.extraRoles;
   }
   if (b.active !== undefined) cols.active = !!b.active;
+  if (b.partyId !== undefined) cols.party_id = b.partyId || null;
   return cols;
 }
 
 time.post("/employees", async (c) => {
   const body = await c.req.json<EmployeeInput>();
-  const cols = employeeColumns({ status: "Regular", ...body, fullName: body.fullName ?? "" });
   const db = serviceClient(c.env);
+  const party = await checkParty(c.env, db, body.partyId);
+  const cols = employeeColumns({ status: "Regular", ...body, fullName: body.fullName ?? party?.name ?? "" });
   const { data, error } = await db.from("employees").insert(cols).select("id").single();
   dbError(error);
   await audit(db, c.get("user"), "Add employee", "employee", data!.id, cols);
@@ -107,8 +123,10 @@ time.post("/employees", async (c) => {
 });
 
 time.patch("/employees/:id", async (c) => {
-  const cols = employeeColumns(await c.req.json<EmployeeInput>());
+  const body = await c.req.json<EmployeeInput>();
   const db = serviceClient(c.env);
+  await checkParty(c.env, db, body.partyId, Number(c.req.param("id")));
+  const cols = employeeColumns(body);
   const { error } = await db.from("employees").update(cols).eq("id", Number(c.req.param("id")));
   dbError(error);
   await audit(db, c.get("user"), "Change employee", "employee", c.req.param("id"), cols);
@@ -314,27 +332,27 @@ time.get("/photo", async (c) => {
 
 time.get("/payroll", async (c) => {
   const period = periodOf(isDate(c.req.query("from")) ? c.req.query("from")! : manilaDate(Date.now()));
+  return c.json(await buildPayroll(c.env, serviceClient(c.env), period));
+});
+
+// How much to deduct from one employee's pay this period for one receivable. amount null goes
+// back to the default (as much of the balance as the pay covers).
+time.put("/payroll/deductions", async (c) => {
+  const b = await c.req.json<{ from?: string; employeeId?: number; book?: string; accountCode?: string; amount?: number | null }>();
+  if (!isDate(b.from) || periodOf(b.from).from !== b.from) badRequest("Choose a pay period.");
+  if (!Number.isInteger(b.employeeId) || (b.book !== "Store" && b.book !== "Commissary") || !/^124\d$/.test(b.accountCode ?? "")) badRequest("Choose the employee and what to deduct.");
   const db = serviceClient(c.env);
-  const [rows, { data: emps, error }] = await Promise.all([loadShifts(db, period.from, period.to), db.from("employees").select("id, full_name, status").order("full_name")]);
-  dbError(error);
-  const byEmp = new Map<number, typeof rows>();
-  for (const r of rows) byEmp.set(r.employeeId, [...(byEmp.get(r.employeeId) ?? []), r]);
-  const acct = new Map<string, PayrollSummary["byAccount"][number]>();
-  for (const r of rows) {
-    if (r.pay.open) continue;
-    const k = `${r.book}|${r.accountCode}|${r.profitCenter ?? ""}`;
-    const a = acct.get(k) ?? { book: r.book, accountCode: r.accountCode, profitCenter: r.profitCenter, cents: 0 };
-    a.cents += r.pay.payCents;
-    acct.set(k, a);
+  const key = { period_from: b.from, employee_id: b.employeeId, book: b.book, account_code: b.accountCode };
+  if (b.amount === null || b.amount === undefined) {
+    let q = db.from("payroll_deductions").delete();
+    for (const [k, v] of Object.entries(key)) q = q.eq(k, v as string | number);
+    dbError((await q).error);
+  } else {
+    if (!(Number(b.amount) >= 0)) badRequest("Enter an amount of zero or more.");
+    dbError((await db.from("payroll_deductions").upsert({ ...key, amount: Math.round(Number(b.amount) * 100) / 100, updated_by: c.get("user").id, updated_at: new Date().toISOString() })).error);
   }
-  const out: PayrollSummary = {
-    period,
-    employees: (emps ?? []).filter((e) => byEmp.has(e.id)).map((e) => ({ employeeId: e.id, name: e.full_name, status: e.status, summary: summarize(byEmp.get(e.id)!.map((r) => r.pay)) })),
-    total: summarize(rows.map((r) => r.pay)),
-    byAccount: [...acct.values()].sort((a, b) => (a.book + a.accountCode + (a.profitCenter ?? "")).localeCompare(b.book + b.accountCode + (b.profitCenter ?? ""))),
-    issues: { open: rows.filter((r) => r.pay.open && !r.stale).length, stale: rows.filter((r) => r.stale).length, unscheduled: rows.filter((r) => !r.scheduledStart).length },
-  };
-  return c.json(out);
+  await audit(db, c.get("user"), "Set payroll deduction", "employee", b.employeeId!, { ...key, amount: b.amount ?? null });
+  return c.json({ ok: true });
 });
 
 // ---------- Tablets ----------

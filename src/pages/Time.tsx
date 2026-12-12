@@ -15,11 +15,12 @@ import {
   previousPeriod,
   type JobRole,
   type PayPeriod,
+  type PayrollEmployee,
   type PayrollSummary,
   type ShiftRow,
   type TimeEmployee,
 } from "../../shared/timeclock";
-import type { AppUser } from "../../shared/types";
+import type { AppUser, Party } from "../../shared/types";
 import { api } from "../lib/api";
 import { useLoad } from "../lib/data";
 
@@ -51,7 +52,7 @@ export default function Time({ user }: { user: AppUser }) {
       <Routes>
         <Route index element={<TimeLog canEdit={manages} canApproveOt={user.role === "Owner" || user.role === "Supervisor"} />} />
         <Route path="schedule" element={<Schedule canEdit={manages} />} />
-        <Route path="payroll" element={<Payroll canRecord={user.role === "Owner" || user.role === "Accountant"} />} />
+        <Route path="payroll" element={<Payroll canRecord={user.role === "Owner" || user.role === "Accountant"} canEdit={manages} />} />
         {manages && <Route path="staff" element={<Staff />} />}
         {manages && <Route path="tablets" element={<Tablets />} />}
         <Route path="rates" element={<Rates canEdit={user.role === "Owner"} />} />
@@ -532,21 +533,29 @@ function Schedule({ canEdit }: { canEdit: boolean }) {
 
 // ---------- Payroll ----------
 
-function Payroll({ canRecord }: { canRecord: boolean }) {
+function Payroll({ canRecord, canEdit }: { canRecord: boolean; canEdit: boolean }) {
   const [period, setPeriod] = useState(periodOf(today()));
-  const { data, error } = useLoad<PayrollSummary>(`/time/payroll?from=${period.from}`);
+  const { data, error, reload } = useLoad<PayrollSummary>(`/time/payroll?from=${period.from}`);
+  const [open, setOpen] = useState<number | null>(null);
   const accountNames: Record<string, string> = { "6100": "Salaries & Wages – Store", "6105": "Salaries & Wages – Admin", "6110": "Salaries & Wages – Commissary" };
 
   function grossLink(book: "Store" | "Commissary") {
     const lines = data!.byAccount.filter((a) => a.book === book && a.cents > 0).map((a) => ({ account: a.accountCode, ...(a.profitCenter ? { profitCenter: a.profitCenter } : {}), amount: (a.cents / 100).toFixed(2) }));
-    return `/entries/new?${new URLSearchParams({ template: "22", book, date: data!.period.to, gross: JSON.stringify(lines) })}`;
+    const deductions = data!.deductions.filter((d) => d.book === book).map((d) => ({ employee: d.partyId, receivable: d.accountCode, amount: (d.cents / 100).toFixed(2) }));
+    const params = new URLSearchParams({ template: "22", book, date: data!.period.to, gross: JSON.stringify(lines) });
+    if (deductions.length) params.set("deductions", JSON.stringify(deductions));
+    return `/entries/new?${params}`;
   }
   function downloadCsv() {
     const s = data!;
     const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const head = ["Employee", "Status", "Days", "Day rates", "Late minutes", "Late deduction", "Left early minutes", "Early deduction", "OT hours", "OT pay", "Pay"];
-    const rows = s.employees.map((e) => [e.name, e.status, e.summary.days, e.summary.rateCents / 100, e.summary.lateMinutes, e.summary.lateCents / 100, e.summary.earlyMinutes, e.summary.earlyCents / 100, e.summary.otHours, e.summary.otCents / 100, e.summary.payCents / 100]);
-    const csv = [`Payroll ${s.period.from} to ${s.period.to}, payday ${s.period.payday}`, head.map(q).join(","), ...rows.map((r) => r.map(q).join(",")), ["Total", "", s.total.days, s.total.rateCents / 100, s.total.lateMinutes, s.total.lateCents / 100, s.total.earlyMinutes, s.total.earlyCents / 100, s.total.otHours, s.total.otCents / 100, s.total.payCents / 100].map(q).join(",")].join("\n");
+    const kinds = [...new Set(s.employees.flatMap((e) => e.deductions.map((d) => d.accountName)))].sort();
+    const ded = (e: PayrollEmployee, k: string) => e.deductions.filter((d) => d.accountName === k).reduce((t, d) => t + d.amountCents, 0) / 100;
+    const head = ["Employee", "Status", "Days", "Day rates", "Late minutes", "Late deduction", "Left early minutes", "Early deduction", "OT hours", "OT pay", "Pay", ...kinds.map((k) => `Less: ${k}`), "Net before government deductions"];
+    const rows = s.employees.map((e) => [e.name, e.status, e.summary.days, e.summary.rateCents / 100, e.summary.lateMinutes, e.summary.lateCents / 100, e.summary.earlyMinutes, e.summary.earlyCents / 100, e.summary.otHours, e.summary.otCents / 100, e.summary.payCents / 100, ...kinds.map((k) => ded(e, k)), e.netCents / 100]);
+    const totalDed = (k: string) => s.employees.reduce((t, e) => t + ded(e, k), 0);
+    const totalNet = s.employees.reduce((t, e) => t + e.netCents, 0) / 100;
+    const csv = [`Payroll ${s.period.from} to ${s.period.to}, payday ${s.period.payday}`, head.map(q).join(","), ...rows.map((r) => r.map(q).join(",")), ["Total", "", s.total.days, s.total.rateCents / 100, s.total.lateMinutes, s.total.lateCents / 100, s.total.earlyMinutes, s.total.earlyCents / 100, s.total.otHours, s.total.otCents / 100, s.total.payCents / 100, ...kinds.map(totalDed), totalNet].map(q).join(",")].join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     a.download = `payroll-${s.period.from}-to-${s.period.to}.csv`;
@@ -573,7 +582,9 @@ function Payroll({ canRecord }: { canRecord: boolean }) {
           </button>
         )}
       </div>
-      <p className="muted small">Day rates follow the role picked at time-in; fix roles and approve overtime in the Time log. Before SSS, PhilHealth, Pag-IBIG, withholding tax and deductions, which go on the payroll accrual (#22).</p>
+      <p className="muted small">
+        Day rates follow the role picked at time-in; fix roles and approve overtime in the Time log. Food charges, cash advances and shortages come from the books, through each person's link to the People list (Staff tab): by default the whole balance is deducted, as far as the pay covers it, food first and cash advances last. Click a name to change an amount, e.g. to spread a cash advance over several paydays. SSS, PhilHealth, Pag-IBIG and withholding tax are added on the payroll accrual (#22).
+      </p>
       {error && <p className="error">{error}</p>}
       {data && (
         <>
@@ -581,6 +592,16 @@ function Payroll({ canRecord }: { canRecord: boolean }) {
             <p className="error small">
               {data.issues.stale > 0 && `${data.issues.stale} shift${data.issues.stale > 1 ? "s have" : " has"} no time-out and ${data.issues.stale > 1 ? "aren't" : "isn't"} counted; fix them in the Time log. `}
               {data.issues.open > 0 && `${data.issues.open} shift${data.issues.open > 1 ? "s are" : " is"} still open.`}
+            </p>
+          )}
+          {data.unlinked.length > 0 && (
+            <p className="error small">
+              Not linked to the People list, so no food charges or cash advances can be deducted: {data.unlinked.join(", ")}. Link them in <Link to="/time/staff">Staff</Link>.
+            </p>
+          )}
+          {data.notOnClock.length > 0 && (
+            <p className="muted small">
+              Also owe food charges, cash advances or shortages but aren't on the time clock: {data.notOnClock.map((p) => `${p.name} (${formatPeso(p.cents)})`).join(", ")}.
             </p>
           )}
           <div className="tiles">
@@ -600,6 +621,10 @@ function Payroll({ canRecord }: { canRecord: boolean }) {
               <span className="label">Commissary</span>
               <strong>{formatPeso(bookTotal((a) => a.book === "Commissary"))}</strong>
             </div>
+            <div className="tile">
+              <span className="label">Deductions</span>
+              <strong>{formatPeso(data.deductions.reduce((t, d) => t + d.cents, 0))}</strong>
+            </div>
           </div>
           <div className="table-wrap">
             <table>
@@ -612,27 +637,42 @@ function Payroll({ canRecord }: { canRecord: boolean }) {
                   <th className="num">Left early</th>
                   <th className="num">Overtime</th>
                   <th className="num">Pay</th>
+                  <th className="num">Deductions</th>
+                  <th className="num">Net</th>
                 </tr>
               </thead>
               <tbody>
-                {data.employees.map((e) => (
+                {data.employees.map((e) => [
                   <tr key={e.employeeId}>
                     <td>
-                      <strong>{e.name}</strong> {e.status === "Probationary" && <span className="badge">probationary</span>}
+                      <button className="link" onClick={() => setOpen(open === e.employeeId ? null : e.employeeId)} aria-expanded={open === e.employeeId}>
+                        <strong>{e.name}</strong>
+                      </button>{" "}
+                      {e.status === "Probationary" && <span className="badge">probationary</span>}
+                      {!e.partyId && <span className="badge warn">not linked</span>}
                     </td>
                     <td className="num">{e.summary.days}</td>
                     <td className="num">{formatPeso(e.summary.rateCents)}</td>
                     <td className="num">{e.summary.lateCents ? <span className="danger">{formatMinutes(e.summary.lateMinutes)} −{formatPeso(e.summary.lateCents)}</span> : "–"}</td>
                     <td className="num">{e.summary.earlyCents ? <span className="danger">{formatMinutes(e.summary.earlyMinutes)} −{formatPeso(e.summary.earlyCents)}</span> : "–"}</td>
                     <td className="num">{e.summary.otCents ? `${e.summary.otHours} h +${formatPeso(e.summary.otCents)}` : "–"}</td>
+                    <td className="num">{formatPeso(e.summary.payCents)}</td>
+                    <td className="num">{e.deductionCents ? <span className="danger">−{formatPeso(e.deductionCents)}</span> : "–"}</td>
                     <td className="num">
-                      <strong>{formatPeso(e.summary.payCents)}</strong>
+                      <strong>{formatPeso(e.netCents)}</strong>
                     </td>
-                  </tr>
-                ))}
+                  </tr>,
+                  open === e.employeeId && (
+                    <tr key={`${e.employeeId}-d`} className="detail">
+                      <td colSpan={9}>
+                        <Deductions e={e} from={data.period.from} canEdit={canEdit} onSaved={reload} />
+                      </td>
+                    </tr>
+                  ),
+                ])}
                 {!data.employees.length && (
                   <tr>
-                    <td colSpan={7} className="muted">
+                    <td colSpan={9} className="muted">
                       No shifts in this period.
                     </td>
                   </tr>
@@ -648,6 +688,8 @@ function Payroll({ canRecord }: { canRecord: boolean }) {
                     <td className="num">−{formatPeso(data.total.earlyCents)}</td>
                     <td className="num">+{formatPeso(data.total.otCents)}</td>
                     <td className="num">{formatPeso(data.total.payCents)}</td>
+                    <td className="num">−{formatPeso(data.employees.reduce((t, e) => t + e.deductionCents, 0))}</td>
+                    <td className="num">{formatPeso(data.employees.reduce((t, e) => t + e.netCents, 0))}</td>
                   </tr>
                 </tfoot>
               )}
@@ -657,7 +699,7 @@ function Payroll({ canRecord }: { canRecord: boolean }) {
             <div className="card">
               <h2>Record in the books</h2>
               <p className="muted small">
-                Gross pay by salary account. {canRecord ? "Each button opens the Payroll Accrual (#22) for that book, dated the last day of the period, with the gross pay filled in. Add the contributions, withholding and deductions, attach the summary CSV, and submit." : "An Owner or the Accountant records it as the Payroll Accrual (#22)."}
+                Gross pay by salary account, and deductions by book (each comes off the receivable in the book it was charged in). {canRecord ? "Each button opens the Payroll Accrual (#22) for that book, dated the last day of the period, with the gross pay and deductions filled in. Add SSS, PhilHealth, Pag-IBIG and withholding, attach the summary CSV, and submit." : "An Owner or the Accountant records it as the Payroll Accrual (#22)."}
               </p>
               <table className="lines">
                 <tbody>
@@ -670,12 +712,21 @@ function Payroll({ canRecord }: { canRecord: boolean }) {
                       <td className="num">{formatPeso(a.cents)}</td>
                     </tr>
                   ))}
+                  {(["Store", "Commissary"] as const).map((b) => {
+                    const cents = data.deductions.filter((d) => d.book === b).reduce((t, d) => t + d.cents, 0);
+                    return cents ? (
+                      <tr key={`ded-${b}`}>
+                        <td>{b} · Less deductions (food charges, cash advances, shortages)</td>
+                        <td className="num danger">−{formatPeso(cents)}</td>
+                      </tr>
+                    ) : null;
+                  })}
                 </tbody>
               </table>
               {canRecord && (
                 <div className="row-actions">
                   {(["Store", "Commissary"] as const)
-                    .filter((b) => data.byAccount.some((a) => a.book === b))
+                    .filter((b) => data.byAccount.some((a) => a.book === b) || data.deductions.some((d) => d.book === b))
                     .map((b) => (
                       <Link key={b} className="button" to={grossLink(b)}>
                         Record {b} payroll (#22)
@@ -692,16 +743,91 @@ function Payroll({ canRecord }: { canRecord: boolean }) {
   );
 }
 
+function Deductions({ e, from, canEdit, onSaved }: { e: PayrollEmployee; from: string; canEdit: boolean; onSaved: () => void }) {
+  const [message, setMessage] = useState<string | null>(null);
+  async function save(d: PayrollEmployee["deductions"][number], text: string | null) {
+    setMessage(null);
+    const amount = text === null ? null : Number(text.replace(/,/g, ""));
+    if (amount !== null && !(amount >= 0)) return setMessage("Enter an amount of zero or more.");
+    try {
+      await api("/time/payroll/deductions", { method: "PUT", body: JSON.stringify({ from, employeeId: e.employeeId, book: d.book, accountCode: d.accountCode, amount }) });
+      onSaved();
+    } catch (x) {
+      setMessage(x instanceof Error ? x.message : "Could not save");
+    }
+  }
+  if (!e.partyId) return <p className="muted small">Link {e.name} to the People list in Staff to see what they owe.</p>;
+  if (!e.deductions.length) return <p className="muted small">{e.name} owes nothing on food charges, cash advances or shortages.</p>;
+  return (
+    <div className="narrow-left">
+      <table className="lines">
+        <thead>
+          <tr>
+            <th>Owes</th>
+            <th className="num">Balance</th>
+            <th className="num">Deduct this payday</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {e.deductions.map((d) => (
+            <tr key={`${d.book}${d.accountCode}`}>
+              <td>
+                {d.accountName} <span className="muted small">· {d.book}</span>
+              </td>
+              <td className="num">{formatPeso(d.balanceCents)}</td>
+              <td className="num">
+                {canEdit ? (
+                  <input
+                    className="rate"
+                    inputMode="decimal"
+                    defaultValue={(d.amountCents / 100).toFixed(2)}
+                    key={`${d.amountCents}`}
+                    aria-label={`Deduct for ${d.accountName}`}
+                    onBlur={(x) => x.target.value !== (d.amountCents / 100).toFixed(2) && save(d, x.target.value)}
+                    onKeyDown={(x) => x.key === "Enter" && x.currentTarget.blur()}
+                  />
+                ) : (
+                  formatPeso(d.amountCents)
+                )}
+              </td>
+              <td>
+                {d.chosen ? (
+                  canEdit && (
+                    <button className="link small" onClick={() => save(d, null)}>
+                      Back to full
+                    </button>
+                  )
+                ) : (
+                  <span className="muted small">{d.amountCents < d.balanceCents ? "as much as the pay covers" : "full balance"}</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {message && <p className="error small">{message}</p>}
+    </div>
+  );
+}
+
 // ---------- Staff ----------
 
 function Staff() {
   const { data, error, reload } = useLoad<TimeEmployee[]>("/time/employees");
+  const people = useLoad<Party[]>("/parties?type=Employee").data ?? [];
   const roles = useRoles();
   const restricted = roles.filter((r) => r.restricted);
   const [message, setMessage] = useState<string | null>(null);
+  const [pick, setPick] = useState("");
   const [name, setName] = useState("");
   const [status, setStatus] = useState<"Regular" | "Probationary">("Regular");
   const [showInactive, setShowInactive] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const linked = new Set((data ?? []).map((e) => e.partyId).filter(Boolean));
+  const unlinked = people.filter((p) => !linked.has(p.id));
+  const personName = (id: string | null) => people.find((p) => p.id === id)?.name;
 
   async function call(path: string, method: string, body: object | null, done: string) {
     setMessage(null);
@@ -715,8 +841,27 @@ function Staff() {
   }
   async function add(e: FormEvent) {
     e.preventDefault();
-    await call("/time/employees", "POST", { fullName: name, status }, `${name} added. Set their 4-digit code so they can use the tablet.`);
+    if (!pick) return;
+    if (pick === "new") await call("/time/employees", "POST", { fullName: name, status }, `${name} added. Set their 4-digit code so they can use the tablet.`);
+    else await call("/time/employees", "POST", { partyId: pick, status }, `${personName(pick)} added. Set their 4-digit code so they can use the tablet.`);
+    setPick("");
     setName("");
+  }
+  async function addEveryone() {
+    if (!confirm(`Add ${unlinked.length} employee${unlinked.length > 1 ? "s" : ""} from the People list to the time clock, as Regular?`)) return;
+    setBusy(true);
+    setMessage(null);
+    const failed: string[] = [];
+    for (const p of unlinked) {
+      try {
+        await api("/time/employees", { method: "POST", body: JSON.stringify({ partyId: p.id, status: "Regular" }) });
+      } catch {
+        failed.push(p.name);
+      }
+    }
+    setBusy(false);
+    setMessage(failed.length ? `Couldn't add: ${failed.join(", ")}.` : "Added. Mark anyone probationary, then set each person's 4-digit code.");
+    reload();
   }
   function setPin(emp: TimeEmployee) {
     const pin = prompt(`4-digit code for ${emp.fullName} (the one they picked):`);
@@ -729,22 +874,42 @@ function Staff() {
     if (!email) return;
     call(`/time/employees/${emp.id}/login`, "POST", { email }, `Login set up for ${emp.fullName}.`);
   }
+  function link(emp: TimeEmployee, partyId: string) {
+    call(`/time/employees/${emp.id}`, "PATCH", { partyId: partyId || null }, partyId ? `${emp.fullName} is linked to ${personName(partyId)}.` : `${emp.fullName} is no longer linked.`);
+  }
 
   const list = (data ?? []).filter((e) => showInactive || e.active);
   return (
     <>
       <form className="row-actions" onSubmit={add}>
-        <input placeholder="Employee's full name" value={name} onChange={(e) => setName(e.target.value)} required aria-label="Employee's full name" />
+        <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Employee to add" required>
+          <option value="">Add someone from the People list…</option>
+          {unlinked.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+          <option value="new">Someone not in the People list yet…</option>
+        </select>
+        {pick === "new" && <input placeholder="Employee's full name" value={name} onChange={(e) => setName(e.target.value)} required aria-label="Employee's full name" />}
         <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status">
           <option>Regular</option>
           <option>Probationary</option>
         </select>
         <button type="submit">Add employee</button>
+        {unlinked.length > 0 && (
+          <button type="button" className="secondary" onClick={addEveryone} disabled={busy}>
+            {busy ? "Adding…" : `Add all ${unlinked.length} from the People list`}
+          </button>
+        )}
         <span className="spacer" />
         <label className="inline-check">
           <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Show inactive
         </label>
       </form>
+      <p className="muted small">
+        Each person is linked to their Employee record in the People list, the same one used for staff food charges (#6), cash advances (#26) and shortages, so payroll can deduct what they owe. Someone not in the People list yet can be added here and linked once they are.
+      </p>
       <p className="muted small">Probationary staff see only the trainee roles on the tablet; switch them to Regular when they pass. Codes are never shown, only replaced. The employee login is separate from the tablet code: it's for seeing their own time and pay.</p>
       {error && <p className="error">{error}</p>}
       {message && <p className="notice">{message}</p>}
@@ -753,6 +918,7 @@ function Staff() {
           <thead>
             <tr>
               <th>Name</th>
+              <th>People list</th>
               <th>Status</th>
               {restricted.length > 0 && <th>Also allowed</th>}
               <th>Tablet code</th>
@@ -765,6 +931,19 @@ function Staff() {
               <tr key={e.id} className={e.active ? undefined : "inactive"}>
                 <td>
                   <strong>{e.fullName}</strong>
+                </td>
+                <td>
+                  <select value={e.partyId ?? ""} onChange={(x) => link(e, x.target.value)} aria-label={`${e.fullName} in the People list`} className={e.partyId ? undefined : "warn"}>
+                    <option value="">Not linked</option>
+                    {e.partyId && !people.some((p) => p.id === e.partyId) && <option value={e.partyId}>(inactive in the People list)</option>}
+                    {people
+                      .filter((p) => p.id === e.partyId || !linked.has(p.id))
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                  </select>
                 </td>
                 <td>
                   <select value={e.status} onChange={(x) => call(`/time/employees/${e.id}`, "PATCH", { status: x.target.value }, `${e.fullName} is now ${x.target.value}.`)} aria-label="Status">

@@ -82,7 +82,7 @@ export async function loadRoles(db: SupabaseClient): Promise<JobRole[]> {
   return ((data ?? []) as RoleRow[]).map(toRole);
 }
 
-export type EmployeeRow = { id: number; full_name: string; status: "Regular" | "Probationary"; extra_roles: string[]; pin_hash: string | null; failed_pins: number; locked_until: string | null; user_id: string | null; active: boolean };
+export type EmployeeRow = { id: number; full_name: string; status: "Regular" | "Probationary"; extra_roles: string[]; pin_hash: string | null; failed_pins: number; locked_until: string | null; user_id: string | null; active: boolean; party_id?: string | null };
 
 export function tabletRoles(e: EmployeeRow, roles: JobRole[]) {
   return rolesFor({ status: e.status, extraRoles: e.extra_roles }, roles);
