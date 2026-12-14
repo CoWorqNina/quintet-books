@@ -18,12 +18,15 @@ export function Payables({
   canReschedule = true,
   canSetUp = false,
   canRequest = false,
+  canSetDue = false,
 }: {
   forms?: number[];
   canReschedule?: boolean;
   canSetUp?: boolean;
   /** May ask an Owner to pay ticked payables (Admin, Supervisor, Partner, Owner). */
   canRequest?: boolean;
+  /** May set due dates by hand (Owner, Admin, Supervisor). */
+  canSetDue?: boolean;
 }) {
   // The forms this user may fill in (all when not given); payment links show only for those.
   const may = (n: number) => !forms || forms.includes(n);
@@ -104,7 +107,7 @@ export function Payables({
         })}
       </div>
 
-      <LoanRepayments items={(data.items ?? []).filter((i) => i.kind === "loan")} today={today} may={may} />
+      <LoanRepayments items={(data.items ?? []).filter((i) => i.kind === "loan")} today={today} may={may} canSetDue={canSetDue} onSaved={reload} />
       <RecurringSection recurring={data.recurring ?? []} items={(data.items ?? []).filter((i) => i.kind === "rent")} today={today} may={may} canSetUp={canSetUp} onSaved={reload} />
 
       <div className="card">
@@ -218,7 +221,7 @@ export function Payables({
                         <tr key={i.key}>
                           <td>{payable(i) && <input type="checkbox" aria-label="Select" checked={selected.has(i.key)} onChange={() => toggleSelect(i.key)} />}</td>
                           <td className={b.key === "overdue" ? "error" : ""}>
-                            {i.dueDate ? short(i.dueDate) : "—"}
+                            <DueDate item={i} canSet={canSetDue} onSaved={reload} />
                             {b.key === "overdue" && i.dueDate && <div className="small">{daysLate(i.dueDate, today)} days late</div>}
                           </td>
                           <td>
@@ -260,7 +263,7 @@ export function Payables({
           </table>
         </div>
         <p className="muted small">
-          Card and SPayLater charges fall due on the card's due day after their statement (set on Accounts → Edit), or on the date entered with the charge. Payroll, government contributions, accrued expenses and loans with no schedule show under "No due date"; they can be ticked and paid too. A
+          Card and SPayLater charges fall due on the date entered with the charge; without one they show under "No due date".{canSetDue && " Click a due date (or —) to change it; \"set by hand\" marks one changed here, and clearing it goes back to the original."} Payroll, government contributions, accrued expenses and loans with no schedule show under "No due date"; they can be ticked and paid too. A
           payment waiting for approval is taken off what's left to pay.
         </p>
       </div>
@@ -299,10 +302,56 @@ function rescheduleLink(i: PayableItem) {
   return `/entries/new?${p}`;
 }
 
+/** A payable's due date; Owners, Admins and Supervisors can change it (or clear it back to the original). */
+function DueDate({ item, canSet, onSaved }: { item: PayableItem; canSet: boolean; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save(dueDate: string | null) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/payables/due-date", { method: "PUT", body: JSON.stringify({ key: item.key, dueDate }) });
+      setEditing(false);
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save");
+    }
+    setBusy(false);
+  }
+  const text = item.dueDate ? short(item.dueDate) : "—";
+  if (!canSet) return <>{text}</>;
+  if (!editing)
+    return (
+      <>
+        <button type="button" className="link due-link" title="Change the due date" onClick={() => setEditing(true)}>
+          {text}
+        </button>
+        {item.dueDateSet && <div className="muted small">set by hand</div>}
+      </>
+    );
+  return (
+    <span className="due-edit">
+      <input type="date" defaultValue={item.dueDate ?? ""} disabled={busy} autoFocus aria-label={`Due date for ${item.label}`} onChange={(e) => e.target.value && save(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEditing(false)} />
+      <span className="row-links small">
+        {item.dueDateSet && (
+          <button type="button" className="link" disabled={busy} onClick={() => save(null)}>
+            Back to original
+          </button>
+        )}
+        <button type="button" className="link" onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+      </span>
+      {error && <div className="error small">{error}</div>}
+    </span>
+  );
+}
+
 const dueClass = (due: string | null, today: string) => (due && due < today ? "error" : "");
 
 /** Loan repayments: every unpaid installment, next one per loan first, so none is missed. */
-function LoanRepayments({ items, today, may }: { items: PayableItem[]; today: string; may: (n: number) => boolean }) {
+function LoanRepayments({ items, today, may, canSetDue, onSaved }: { items: PayableItem[]; today: string; may: (n: number) => boolean; canSetDue: boolean; onSaved: () => void }) {
   const scheduled = items.filter((i) => i.dueDate).sort(byDue);
   const unscheduled = items.filter((i) => !i.dueDate);
   const next = new Map<string, PayableItem>();
@@ -340,7 +389,7 @@ function LoanRepayments({ items, today, may }: { items: PayableItem[]; today: st
               {shown.map((i) => (
                 <tr key={i.key}>
                   <td className={dueClass(i.dueDate, today)}>
-                    {short(i.dueDate!)}
+                    <DueDate item={i} canSet={canSetDue} onSaved={onSaved} />
                     {i.dueDate! < today && <div className="small">{daysLate(i.dueDate!, today)} days late</div>}
                   </td>
                   <td>

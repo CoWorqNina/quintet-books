@@ -3,7 +3,7 @@ import { REIMBURSEMENTS } from "../../shared/accounts";
 import { billLabel } from "../../shared/ledger";
 import { formatPeso } from "../../shared/money";
 import { isMonth, monthLabel, recurringLines as recurringLinesFor, recurringMonths, type RecurringMovement, type RecurringPayment } from "../../shared/recurring";
-import type { PayableItem, PayableKind, PayablesSummary } from "../../shared/payables";
+import { isDueKey, setsDueDates, type PayableItem, type PayableKind, type PayablesSummary } from "../../shared/payables";
 import type { Account } from "../../shared/types";
 import { isOwner, todayManila, viewsSubLedgers } from "../access";
 import { clearCache, createRecords, getAccounts, getParties, getRecurring, type RecurringFields, TABLES, updateRecord } from "../airtable";
@@ -150,10 +150,36 @@ export async function loadPayables(env: AppContext["Bindings"]): Promise<Payable
     }
   }
 
+  // Due dates set by hand (bills already come with theirs through party_lines).
+  const { data: set, error: setErr } = await db.from("payable_due_dates").select("item_key, due_date");
+  dbError(setErr);
+  const setDue = new Map((set ?? []).map((d) => [d.item_key as string, d.due_date as string]));
+  for (const i of items) {
+    const d = setDue.get(i.key);
+    if (d) Object.assign(i, { dueDate: d, dueDateSet: true });
+  }
+
   const cashCents = [...bal].filter(([k]) => cashCodes.includes(k.split("|")[1])).reduce((s, [, v]) => s - v, 0);
   const requested = await openRequestItems(db);
   return { asOf: today, cashCents, items, recurring, requested };
 }
+
+// Set (or clear, dueDate null) the due date of one payable by hand.
+payables.put("/due-date", async (c) => {
+  const user = c.get("user");
+  if (!setsDueDates(user.role)) forbidden("Only Owners, Admins and Supervisors change due dates.");
+  const { key, dueDate } = await c.req.json<{ key?: string; dueDate?: string | null }>();
+  if (!isDueKey(key)) badRequest("Unknown payable.");
+  const db = serviceClient(c.env);
+  if (dueDate === null || dueDate === undefined || dueDate === "") {
+    dbError((await db.from("payable_due_dates").delete().eq("item_key", key)).error);
+  } else {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || Number.isNaN(Date.parse(dueDate))) badRequest("Choose a due date.");
+    dbError((await db.from("payable_due_dates").upsert({ item_key: key, due_date: dueDate, set_by: user.id, set_at: new Date().toISOString() })).error);
+  }
+  dbError((await db.from("audit_log").insert({ user_id: user.id, action: "Set due date", entity: "payable", entity_id: key, details: { dueDate: dueDate || null } })).error);
+  return c.json({ ok: true });
+});
 
 /** Payables in an open payment request (Requested, or its payment waiting for approval). */
 export async function openRequestItems(db: ReturnType<typeof serviceClient>): Promise<PayablesSummary["requested"]> {

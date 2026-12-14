@@ -12,6 +12,7 @@ import DailyReports from "./pages/DailyReports";
 import Home from "./pages/Home";
 import Journal from "./pages/Journal";
 import Ledger from "./pages/Ledger";
+import { setsDueDates } from "../shared/payables";
 import { Payables } from "./pages/Payables";
 import PaymentRequests from "./pages/PaymentRequests";
 import { CashReceivables } from "./pages/CashReceivables";
@@ -168,7 +169,7 @@ export default function App() {
           {isBooks && <Route path="/registers" element={<Registers user={user} />} />}
           {canView && <Route path="/ledger/*" element={<Ledger />} />}
           {!canView && seesSubLedgers && <Route path="/ledger/*" element={<Ledger subOnly />} />}
-          {seesSubLedgers && <Route path="/payables" element={<Payables forms={myForms} canReschedule={myForms.includes(45)} canSetUp={user.role === "Owner"} canRequest={canRequestPayment} />} />}
+          {seesSubLedgers && <Route path="/payables" element={<Payables forms={myForms} canReschedule={myForms.includes(45)} canSetUp={user.role === "Owner"} canRequest={canRequestPayment} canSetDue={setsDueDates(user.role)} />} />}
           {canRequestPayment && <Route path="/payment-requests" element={<PaymentRequests isOwner={isOwner} />} />}
           {canView && <Route path="/cash" element={<CashReceivables />} />}
           {canView && <Route path="/statements/*" element={<Statements />} />}

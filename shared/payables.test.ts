@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bucketOf, type PayableItem, toPay, weeklyPlan } from "./payables";
+import { bucketOf, isDueKey, type PayableItem, setsDueDates, toPay, weeklyPlan } from "./payables";
 
 const item = (dueDate: string | null, openCents: number, pendingCents = 0): PayableItem => ({
   key: `${dueDate}-${openCents}`, kind: "supplier", book: "Store", accountCode: "2100", accountName: "AP", payee: "MDEI", label: "x",
@@ -25,5 +25,13 @@ describe("payables planner", () => {
       ["Later", "2026-11-16", null, 2298_44, 29332_43],
       ["No due date", null, null, 73139_25, -43806_82],
     ]);
+  });
+});
+
+describe("hand-set due dates", () => {
+  it("only Owners, Admins and Supervisors set them, on known payables", () => {
+    expect(["Owner", "Admin", "Supervisor", "Accountant", "Partner"].map(setsDueDates)).toEqual([true, true, true, false, false]);
+    expect(["bill:12", "inst:3", "rent:recAbc:2026-12", "acct:Store|2120"].every(isDueKey)).toBe(true);
+    expect(["bill:x", "rent:rec:2026", "acct:Other|2120", "", 5].some(isDueKey)).toBe(false);
   });
 });

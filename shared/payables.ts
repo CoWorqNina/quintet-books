@@ -25,6 +25,8 @@ export interface PayableItem {
   label: string;
   date: string | null;
   dueDate: string | null;
+  /** The due date was set by hand on Payables (it replaces the one it came with). */
+  dueDateSet?: boolean;
   openCents: number;
   /** Already in a payment waiting for approval. */
   pendingCents: number;
@@ -102,3 +104,9 @@ export function weeklyPlan(items: PayableItem[], cashCents: number, today: strin
   push("No due date", null, null, (i) => !i.dueDate);
   return rows;
 }
+
+/** Owners, Admins and Supervisors set due dates by hand on Payables. */
+export const SETS_DUE_DATES = ["Owner", "Admin", "Supervisor"] as const;
+export const setsDueDates = (role: string) => (SETS_DUE_DATES as readonly string[]).includes(role);
+const DUE_KEY = /^(bill:\d+|inst:\d+|rent:[A-Za-z0-9]+:\d{4}-\d{2}|acct:(Store|Commissary)\|\d+)$/;
+export const isDueKey = (k: unknown): k is string => typeof k === "string" && DUE_KEY.test(k);

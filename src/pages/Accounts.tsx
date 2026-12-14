@@ -305,19 +305,19 @@ function EditAccount({ account, onDone }: { account: Account; onDone: (saved: bo
   );
 }
 
-/** Statement (cut-off) day and payment due day of a card or SPayLater: they set when its charges fall due. */
+/** Statement (cut-off) day and payment due day of a card or SPayLater, for reference: due dates are entered with each charge, or set in Payables. */
 function CardDays({ stmt, due, setStmt, setDue }: { stmt: string; due: string; setStmt: (v: string) => void; setDue: (v: string) => void }) {
   return (
     <>
       <label>
         Statement day (cut-off)
         <input type="number" min={1} max={31} value={stmt} placeholder="e.g. 25" onChange={(e) => setStmt(e.target.value)} />
-        <small className="muted">Day of the month the statement closes. Leave blank if unknown (about 20 days before the due day is assumed).</small>
+        <small className="muted">Day of the month the statement closes. For reference only.</small>
       </label>
       <label>
         Due day
         <input type="number" min={1} max={31} value={due} placeholder="e.g. 5" onChange={(e) => setDue(e.target.value)} />
-        <small className="muted">Charges are due on this day after their statement, and show by that date in Payables.</small>
+        <small className="muted">For reference only: each charge's due date is entered with it, or set in Payables.</small>
       </label>
     </>
   );

@@ -221,3 +221,5 @@ tr.detail td { background: #faf8f3; padding: 0.5rem 1rem 0.9rem; }
 tr.from-books td { padding-top: 0.15rem; padding-bottom: 0.15rem; border-top: 0; }
 tr.from-books td:first-child { padding-left: 1.5rem; }
 tr.detail .narrow-left { max-width: 52rem; }
+.due-link { color: inherit; text-decoration: underline dotted; font: inherit; }
+.due-edit input[type="date"] { padding: 0.2rem 0.3rem; font-size: 0.85rem; max-width: 9.5rem; }

@@ -164,18 +164,15 @@ describe("purchase templates", () => {
     expect(build(12, { date: "2026-11-03", supplier: "recSup", paidFrom: "2113", reference: "x", receipt: photo, lines: [chicken] }).errors.join()).toMatch(/can't be used here/);
   });
 
-  it("a card / SPayLater charge falls due on the card's due day after its statement, or on the date entered", () => {
+  it("a card / SPayLater charge falls due only on the date entered, never from the card's due day", () => {
     const withDays = testCtx();
     const sp = { ...withDays.accounts.get("2161")!, statementDay: 25, dueDay: 5 };
     withDays.accounts.set("2161", sp);
     const r = build(12, { date: "2026-12-04", supplier: "recSup", paidFrom: "2161", receipt: photo, lines: [chicken] }, withDays);
     expect(r.errors).toEqual([]);
-    expect(r.entries[0].lines[1]).toMatchObject({ account_code: "2161", due_date: "2027-01-05" });
+    expect(r.entries[0].lines[1]).toMatchObject({ account_code: "2161", due_date: null });
     const typed = build(12, { date: "2026-12-04", supplier: "recSup", paidFrom: "2161", cardDueDate: "2026-12-28", receipt: photo, lines: [chicken] }, withDays);
     expect(typed.entries[0].lines[1]).toMatchObject({ due_date: "2026-12-28" });
-    // #30 and a bank payment: no due date on a bank line
-    expect(build(30, { date: "2026-12-04", description: "Tongs", amount: 450, paidBy: "account", paidFrom: "2161", receipt: photo }, withDays).entries[0].lines[1]).toMatchObject({ due_date: "2027-01-05" });
-    expect(build(12, { date: "2026-12-04", supplier: "recSup", paidFrom: "1140", receipt: photo, lines: [chicken] }, withDays).entries[0].lines[1].due_date).toBeUndefined();
   });
 
   it("#14 pays the supplier's ticked invoices, each line naming the invoice; part payments allowed", () => {
@@ -296,7 +293,7 @@ describe("purchase templates", () => {
       ["2100", 1200_00, 0],
       ["2161", 0, 1200_00],
     ]);
-    expect(r.entries[0].lines[1]).toMatchObject({ party_name: "Davao Poultry", due_date: "2027-01-05" });
+    expect(r.entries[0].lines[1]).toMatchObject({ party_name: "Davao Poultry", due_date: null });
     expect(build(44, { date: "2026-12-14", payTo: "x", paidFrom: "2161", transferFee: 15, bills: [{ lineId: 23, amount: 1200 }] }, c44).errors.join()).toMatch(/transfer fee applies only/);
     expect(build(44, { date: "2026-12-14", payTo: "Kai", paidFrom: "2191", bills: [{ lineId: 21, amount: 3000 }] }, c44).errors.join()).toMatch(/can't pay its own charges/);
   });

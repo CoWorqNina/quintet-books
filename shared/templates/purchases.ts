@@ -1,7 +1,6 @@
 // Purchases, suppliers and reimbursements: #11-#18 and #30.
 
 import { cashAccountsFor, isCardAccount } from "../accounts";
-import { cardDueDate } from "../cards";
 import { credit, debit } from "../entries";
 import type { Role } from "../types";
 import {
@@ -49,12 +48,13 @@ const supplierField: Field = { name: "supplier", label: "Supplier", type: "party
 /**
  * The credit for what was paid. Charged to an owner's card or SPayLater, it becomes a bill on that
  * card (named after the supplier) to tick off when the card is paid with #18. It falls due on the
- * date entered, else on the card's next due day after its statement (see cardDueDate).
+ * date entered with the charge; with none, it shows under "No due date" in Payables until someone
+ * sets one there.
  */
 export function paidLine(ctx: TemplateContext, code: string, cents: number, templateLine: string, supplier: string | null, memo: string | null, v?: Values) {
   const account = ctx.accounts.get(code);
   if (!isCardAccount(account)) return credit(code, cents, templateLine);
-  const due = (v && (str(v.cardDueDate) || cardDueDate(str(v.date), account))) || null;
+  const due = (v && str(v.cardDueDate)) || null;
   return credit(code, cents, templateLine, { party_name: supplier, memo: [supplier, memo].filter(Boolean).join(" – ") || null, due_date: due });
 }
 
@@ -66,7 +66,7 @@ export function cardDueFields(paidFromField = "paidFrom", extra: Partial<Field> 
       label: "Card / SPayLater due date",
       type: "date",
       showIfCard: paidFromField,
-      help: "Leave blank to use the card's statement and due day; fill in only if the bill says otherwise",
+      help: "From the card or SPayLater statement. If you don't know it yet, leave it blank and set it later in Payables",
       ...extra,
     },
     {
@@ -75,13 +75,7 @@ export function cardDueFields(paidFromField = "paidFrom", extra: Partial<Field> 
       type: "readout",
       showIfCard: paidFromField,
       ...extra,
-      compute: (v, built) => {
-        const code = str(v[paidFromField]);
-        const line = built?.entries[0]?.lines.find((l) => l.account_code === code && l.creditCents > 0);
-        const due = (line as { due_date?: string | null } | undefined)?.due_date;
-        if (due) return `Due ${due}${str(v.cardDueDate) ? "" : " (from the card's due day)"}`;
-        return str(v.date) ? "No due date: this card has no due day yet (Accounts → Edit), so enter the due date above" : "—";
-      },
+      compute: (v) => (str(v.cardDueDate) ? `Due ${str(v.cardDueDate)}` : `Under "No due date" until a due date is set (here or in Payables)`),
     },
   ];
 }
