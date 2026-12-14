@@ -286,6 +286,21 @@ describe("purchase templates", () => {
     expect(build(44, { date: "2026-11-16", payTo: "Kai", paidFrom: "1140", bills: [{ installmentId: 72, amount: 1874.58 }] }, c44).errors.join()).toMatch(/pay installment 7 before 8/);
   });
 
+  it("#44 can be charged to an owner's card: the card owes it, due on its due day; never the card's own charges", () => {
+    const c44 = testCtx({ openBills: [bill(21, "2191", 3000_00), bill(23, "2100", 1200_00)] });
+    const sp = { ...c44.accounts.get("2161")!, statementDay: 25, dueDay: 5 };
+    c44.accounts.set("2161", sp);
+    const r = build(44, { date: "2026-12-14", payTo: "Davao Poultry", paidFrom: "2161", bills: [{ lineId: 23, amount: 1200 }] }, c44);
+    expect(r.errors).toEqual([]);
+    expect(lines(r)).toEqual([
+      ["2100", 1200_00, 0],
+      ["2161", 0, 1200_00],
+    ]);
+    expect(r.entries[0].lines[1]).toMatchObject({ party_name: "Davao Poultry", due_date: "2027-01-05" });
+    expect(build(44, { date: "2026-12-14", payTo: "x", paidFrom: "2161", transferFee: 15, bills: [{ lineId: 23, amount: 1200 }] }, c44).errors.join()).toMatch(/transfer fee applies only/);
+    expect(build(44, { date: "2026-12-14", payTo: "Kai", paidFrom: "2191", bills: [{ lineId: 21, amount: 3000 }] }, c44).errors.join()).toMatch(/can't pay its own charges/);
+  });
+
   it("#44 pays Store and Commissary bills in one transfer: a linked entry in the other book", () => {
     const cBill = (lineId: number, openCents: number) => bill(lineId, "2100", openCents, { book: "Commissary", memo: `Commissary invoice ${lineId}` });
     const mixed = testCtx({ openBills: [bill(11, "2100", 4200_00), cBill(31, 2500_00), cBill(32, 800_00)] });
@@ -625,6 +640,14 @@ describe("assets, prepaids and loans", () => {
     ]);
     expect(r.entries[0].lines[1].party_id).toBe("loan:7");
     expect(r.register).toEqual({ type: "loan_payment", data: { installment_id: 70 } });
+  });
+
+  it("#34 can be charged to an owner's card: a bill on the card named after the loan", () => {
+    const next = { id: 70, seq: 8, dueDate: "2026-11-12", principal: 16666.67, interest: 2720, interestRecorded: true };
+    const loans = new Map([["7", { id: 7, name: "UB loan", accountCode: "2230", interestAccount: "7530", book: "Store" as Book, next }]]);
+    const r = build(34, { date: "2026-12-10", loan: "7", paidFrom: "2191", reference: "UB-1", cardDueDate: "2027-01-10" }, testCtx({ loans }));
+    expect(r.errors).toEqual([]);
+    expect(r.entries[0].lines.at(-1)).toMatchObject({ account_code: "2191", creditCents: 19386_67, party_name: "UB loan", due_date: "2027-01-10" });
   });
 
   it("#35 and #37 owner money in is a loan, money out an advance", () => {

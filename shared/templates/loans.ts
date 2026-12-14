@@ -1,6 +1,8 @@
 // Loans and owner money: #33 loan proceeds (creates the Loan Tracker record and schedule),
 // #34 installment (split from the schedule), #35-#38 owner loans and advances.
 
+import { isCardAccount } from "../accounts";
+import { cardDueFields, paidLine } from "./purchases";
 import { buildSchedule } from "../loans";
 import { credit, debit } from "../entries";
 import { fromCents } from "../money";
@@ -127,7 +129,8 @@ export const loanInstallment: Template = {
   fields: [
     dateField,
     { name: "loan", label: "Loan", type: "loan", required: true },
-    { name: "paidFrom", label: "Paid from", type: "account", filter: "payment", required: true, help: "A bank or e-wallet, or cash on hand for deposit" },
+    { name: "paidFrom", label: "Paid from / charged to", type: "account", filter: "paymentOrCard", required: true, help: "A bank or e-wallet, cash on hand for deposit, or an owner's credit card or SPayLater" },
+    ...cardDueFields(),
     mainSourceField,
     transferFeeField,
     otherSourcesField,
@@ -137,7 +140,7 @@ export const loanInstallment: Template = {
   build(v, ctx): BuildResult {
     const errors: string[] = [];
     requireFields(this.fields, v, ctx, errors);
-    const bank = checkAccount(str(v.paidFrom), "payment", "Paid from", ctx, errors);
+    const bank = checkAccount(str(v.paidFrom), "paymentOrCard", "Paid from", ctx, errors);
     const fee = transferFeeLines(v, ctx, "34.fee", errors, bank);
     const loan = ctx.loans?.get(str(v.loan));
     if (str(v.loan) && !loan) errors.push("Choose a loan.");
@@ -163,7 +166,8 @@ export const loanInstallment: Template = {
             debit(loan.interestAccount, interest - accrued, "34.interest", { profit_center: "GGC" }),
             ...fee.lines,
             ...split.feeLines,
-            credit(str(v.paidFrom), split.mainCents + fee.feeCents, "34.paid"),
+            // Charged to a card: a new bill on that card, due on its next due day (paid later with #18).
+            isCardAccount(bank) ? paidLine(ctx, str(v.paidFrom), split.mainCents + fee.feeCents, "34.paid", loan.name, null, v) : credit(str(v.paidFrom), split.mainCents + fee.feeCents, "34.paid"),
             ...split.credits,
           ],
           { source_document: str(v.reference), attachments: attachmentsOf(v.proof) },

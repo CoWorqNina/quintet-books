@@ -148,6 +148,7 @@ export type AccountFilter =
   | "charge" // an expense or interest line added to a rescheduled bill
   | "bankOrCard" // bank, e-wallet, cash for deposit, or an owner's card / SPayLater
   | "payFromOrCard" // payFrom, or an owner's card / SPayLater
+  | "paymentOrCard" // payment, or an owner's card / SPayLater
   | "ppe" // property & equipment classes
   | "deposit" // refundable deposits
   | "employeeReceivable" // 1241-1244
@@ -196,6 +197,8 @@ export function accountMatches(filter: AccountFilter, a: Account | undefined, ct
     case "payment":
       return (a.isCashAccount && !CASH_ON_HAND.has(a.code)) || CASH_FOR_DEPOSIT.has(a.code);
     case "bankOrCard":
+      return (a.isCashAccount && !CASH_ON_HAND.has(a.code)) || CASH_FOR_DEPOSIT.has(a.code) || isCardAccount(a);
+    case "paymentOrCard":
       return (a.isCashAccount && !CASH_ON_HAND.has(a.code)) || CASH_FOR_DEPOSIT.has(a.code) || isCardAccount(a);
     case "payFromOrCard":
       return (a.isCashAccount && !CASH_ON_HAND.has(a.code)) || a.code === cash?.pettyCash || isCardAccount(a);

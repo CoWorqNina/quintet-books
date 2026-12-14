@@ -25,7 +25,9 @@ import {
   transferFeeField,
   transferFeeLines,
 } from "./common";
+import { isCardAccount } from "../accounts";
 import { ACCRUED_INTEREST } from "./loans";
+import { cardDueFields, paidLine } from "./purchases";
 import { DUE_FROM_STORE, DUE_TO_COMMISSARY } from "./commissary";
 import type { Book } from "../types";
 
@@ -50,7 +52,8 @@ export const combinedPayment: Template = {
     dateField,
     { name: "payTo", label: "Paid to", type: "text", required: true, help: "Who received the transfer, e.g. the owner whose cards and card loans this pays" },
     combinedItems,
-    { name: "paidFrom", label: "Paid from", type: "account", filter: "payment", required: true, help: "A bank or e-wallet, or cash on hand for deposit" },
+    { name: "paidFrom", label: "Paid from / charged to", type: "account", filter: "paymentOrCard", required: true, help: "A bank or e-wallet, cash on hand for deposit, or an owner's credit card or SPayLater" },
+    ...cardDueFields(),
     mainSourceField,
     transferFeeField,
     otherSourcesField,
@@ -60,8 +63,9 @@ export const combinedPayment: Template = {
   build(v, ctx): BuildResult {
     const errors: string[] = [];
     requireFields(this.fields, v, ctx, errors);
-    const bank = checkAccount(str(v.paidFrom), "payment", "Paid from", ctx, errors);
+    const bank = checkAccount(str(v.paidFrom), "paymentOrCard", "Paid from", ctx, errors);
     const fee = transferFeeLines(v, ctx, "44.fee", errors, bank);
+    const onCard = isCardAccount(bank);
     const rows = rowsOf(v.bills);
     const payer = ctx.book;
     const other: Book = payer === "Store" ? "Commissary" : "Store";
@@ -69,6 +73,10 @@ export const combinedPayment: Template = {
     // settled in its own book; unknown bills stay with the payer so the "no longer open" error shows.
     const billBook = new Map((ctx.openBills ?? []).map((b) => [b.lineId, b.book]));
     const billRows = rows.filter((r) => !r.installmentId);
+    if (onCard) {
+      const own = billRows.find((r) => (ctx.openBills ?? []).find((b) => b.lineId === Number(r.lineId))?.accountCode === bank!.code);
+      if (own) errors.push(`${bank!.name} can't pay its own charges; untick them or choose another account.`);
+    }
     const billsIn = (book: Book) =>
       settleLines(
         combinedItems,
@@ -132,7 +140,8 @@ export const combinedPayment: Template = {
         ...payerInter,
         ...fee.lines,
         ...split.feeLines,
-        credit(str(v.paidFrom), split.mainCents + fee.feeCents, "44.paid", { party_name: payTo || null }),
+        // Charged to a card: a new bill on that card, due on its next due day (paid later with #18).
+        onCard ? paidLine(ctx, str(v.paidFrom), split.mainCents + fee.feeCents, "44.paid", payTo || null, null, v) : credit(str(v.paidFrom), split.mainCents + fee.feeCents, "44.paid", { party_name: payTo || null }),
         ...split.credits,
       ],
       { source_document, attachments },

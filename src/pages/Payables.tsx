@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { isCardAccount } from "../../shared/accounts";
 import { formatPeso } from "../../shared/money";
 import { BUCKETS, bucketOf, PAYABLE_KINDS, type PayableItem, type PayableKind, type PayablesSummary, toPay, weeklyPlan } from "../../shared/payables";
 import { monthLabel, type RecurringMonth, type RecurringPayment } from "../../shared/recurring";
@@ -579,7 +580,8 @@ function RequestForm({ items, onDone }: { items: PayableItem[]; onDone: (message
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const banks = accounts.filter((a) => a.isCashAccount && !a.isHeader && a.active);
+  // Banks, e-wallets and cash, or an owner's credit card / SPayLater.
+  const banks = accounts.filter((a) => (a.isCashAccount || isCardAccount(a)) && !a.isHeader && a.active);
   const rent = items.filter((i) => i.key.startsWith("rent:")).length;
 
   async function send() {
