@@ -4,9 +4,10 @@ import { toDbEntry } from "../../shared/entries";
 import { editLines, type EditedLine, type StoredLine } from "../../shared/manual";
 import { canUseTemplate, type Field, getTemplate, type Row, SUPERVISOR_APPROVES, type Values } from "../../shared/templates";
 import type { AppUser, JournalEntry } from "../../shared/types";
-import type { Book } from "../../shared/types";
+import type { Account, Book } from "../../shared/types";
 import { approvesEntries, checkEntryDate, isOwner, scopeQuery, seesEverything } from "../access";
 import { getAccounts } from "../airtable";
+import { isExpenseAccount } from "../../shared/accounts";
 import { badRequest, dbError, forbidden } from "../db";
 import type { AppContext } from "../env";
 import { canBatchApprove, ENTRY_SELECT, getUserNames, toJournalEntry, withReversals } from "../journal";
@@ -84,6 +85,17 @@ export function cleanValues(fields: Field[], raw: Values): Values {
   return values;
 }
 
+/** Newest entries (up to 500, as many as the Journal shows) with a line on an expense account, optionally in one month. */
+async function expenseEntryIds(db: ReturnType<typeof serviceClient>, accounts: Account[], period?: string): Promise<number[]> {
+  const codes = accounts.filter(isExpenseAccount).map((a) => a.code);
+  if (!codes.length) return [];
+  let q = db.from("entry_lines").select("entry_id, entries!inner(period_key)").in("account_code", codes).order("entry_id", { ascending: false }).limit(5000);
+  if (period) q = q.eq("entries.period_key", period);
+  const { data, error } = await q;
+  dbError(error);
+  return [...new Set((data ?? []).map((r) => Number(r.entry_id)))].slice(0, 500);
+}
+
 // Journal: entries with their lines, filtered by the caller's visibility.
 entries.get("/", async (c) => {
   const user = c.get("user");
@@ -97,8 +109,21 @@ entries.get("/", async (c) => {
   if (status) query = query.eq("status", status);
   if (reportId) query = query.eq("daily_report_id", Number(reportId));
   if (entryId) query = query.or(`id.eq.${Number(entryId)},reverses_entry_id.eq.${Number(entryId)},classifies_entry_id.eq.${Number(entryId)}`);
-  query = scopeQuery(query, user).limit(500);
-  const [{ data, error }, accounts, names] = await Promise.all([query, getAccounts(c.env), getUserNames(db)]);
+  // Expense entries: any with a line on an expense account. Supervisors see all of them, in every
+  // book and profit center, on top of what their role shows; "expenses=1" shows only those.
+  const expensesOnly = c.req.query("expenses") === "1";
+  const accounts = await getAccounts(c.env);
+  const ids = expensesOnly || user.role === "Supervisor" ? await expenseEntryIds(db, accounts, period) : [];
+  const idList = `(${ids.length ? ids.join(",") : "-1"})`;
+  if (user.role === "Supervisor" && !expensesOnly) {
+    const q = (v: string) => `"${v}"`;
+    query = query.or(`and(book.in.(${user.books.map(q).join(",")}),profit_center.in.(${user.profitCenters.map(q).join(",")})),id.in.${idList}`);
+  } else {
+    if (user.role !== "Supervisor") query = scopeQuery(query, user);
+    if (expensesOnly) query = query.filter("id", "in", idList);
+  }
+  query = query.limit(500);
+  const [{ data, error }, names] = await Promise.all([query, getUserNames(db)]);
   dbError(error);
   const accountMap = new Map(accounts.map((a) => [a.code, a]));
   return c.json(await withReversals(db, (data ?? []).map((r) => toJournalEntry(r, accountMap, names)) as JournalEntry[]));

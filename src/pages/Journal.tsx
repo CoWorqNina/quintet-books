@@ -12,9 +12,11 @@ export default function Journal({ user }: { user: AppUser }) {
   const entry = params.get("entry");
   const period = params.get("period") ?? (dailyReport || entry ? "" : todayManila().slice(0, 7));
   const status = params.get("status") ?? "";
+  const expenses = params.get("expenses") === "1";
   const query = new URLSearchParams();
   if (period) query.set("period", period);
   if (status) query.set("status", status);
+  if (expenses) query.set("expenses", "1");
   if (dailyReport) query.set("dailyReport", dailyReport);
   if (entry) query.set("entry", entry);
   const { data, error, reload } = useLoad<JournalEntry[]>(`/entries?${query}`);
@@ -77,10 +79,16 @@ export default function Journal({ user }: { user: AppUser }) {
             </option>
           ))}
         </select>
+        <label className="inline-check">
+          <input type="checkbox" checked={expenses} onChange={(e) => update("expenses", e.target.checked ? "1" : "")} /> Expenses only
+        </label>
         {dailyReport && <span className="badge info">Daily report {dailyReport}</span>}
         {entry && <span className="badge info">Entry #{entry} and its reversal / classification</span>}
       </div>
-      <p className="muted">Only Approved entries count in the ledger and statements.</p>
+      <p className="muted">
+        Only Approved entries count in the ledger and statements.
+        {user.role === "Supervisor" && " You see every entry with an expense, in both books and all profit centers, plus the entries for your books and profit centers."}
+      </p>
       {error && <p className="error">{error}</p>}
       {data && !data.length && <p className="muted">No entries.</p>}
       {data?.map((e) => (
