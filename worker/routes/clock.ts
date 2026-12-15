@@ -5,7 +5,7 @@ import { manilaDate, manilaInstant } from "../../shared/timeclock";
 import { badRequest, dbError } from "../db";
 import type { Env } from "../env";
 import { serviceClient } from "../supabase";
-import { isPin, loadRoles, loadSchedule, openShift, pinMatches, sha256, tabletRoles, uploadPhoto, type EmployeeRow } from "../timeclock";
+import { isPin, loadRoles, loadSchedule, openShift, pinMatches, sha256, syncStaff, tabletRoles, uploadPhoto, type EmployeeRow } from "../timeclock";
 
 // The shared time clock tablet. It has no login: it sends the pass it was given when an admin
 // set it up (X-Clock-Device). The pass works only for these routes: list names, check a code,
@@ -33,16 +33,19 @@ const requireDevice = createMiddleware<ClockContext>(async (c, next) => {
 clock.use("/*", requireDevice);
 
 // Names for the first screen, and who is timed in (nothing else).
+// Everyone active is listed (the staff follow the People list); someone with no code yet is
+// shown so they know to ask for one.
 clock.get("/staff", async (c) => {
   const db = serviceClient(c.env);
+  await syncStaff(c.env, db);
   const [{ data, error }, open] = await Promise.all([
-    db.from("employees").select("id, full_name").eq("active", true).not("pin_hash", "is", null).order("full_name"),
+    db.from("employees").select("id, full_name, pin_hash").eq("active", true).order("full_name"),
     db.from("time_punches").select("employee_id, time_in").is("time_out", null),
   ]);
   dbError(error);
   dbError(open.error);
   const inNow = new Set((open.data ?? []).filter((p) => Date.now() - Date.parse(p.time_in) < 20 * 3600_000).map((p) => p.employee_id));
-  return c.json((data ?? []).map((e) => ({ id: e.id, name: e.full_name, timedIn: inNow.has(e.id) })));
+  return c.json((data ?? []).map((e) => ({ id: e.id, name: e.full_name, timedIn: inNow.has(e.id), hasCode: !!e.pin_hash })));
 });
 
 /** Checks the code; too many wrong codes lock that name for a few minutes. */

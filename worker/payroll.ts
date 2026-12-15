@@ -5,7 +5,7 @@ import type { Book } from "../shared/types";
 import { getAccounts, getParties } from "./airtable";
 import { dbError } from "./db";
 import type { Env } from "./env";
-import { loadShifts } from "./timeclock";
+import { loadShifts, syncStaff } from "./timeclock";
 
 // Payroll for one pay period: pay from the time clock, less what each employee owes on the
 // employee receivables (1241-1244: shortages, cash advances, food charges, others), read from the
@@ -58,6 +58,7 @@ async function receivableBalances(env: Env, db: SupabaseClient, period: PayPerio
 }
 
 export async function buildPayroll(env: Env, db: SupabaseClient, period: PayPeriod, onlyEmployee?: number): Promise<PayrollSummary> {
+  if (!onlyEmployee) await syncStaff(env, db);
   const [rows, emps, chosen, balances, parties] = await Promise.all([
     loadShifts(db, period.from, period.to, onlyEmployee),
     db.from("employees").select("id, full_name, status, party_id, advance_per_payday").order("full_name"),

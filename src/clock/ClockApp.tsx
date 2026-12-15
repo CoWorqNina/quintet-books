@@ -10,7 +10,7 @@ import "./clock.css";
 const TOKEN_KEY = "ggc-clock-device";
 const IDLE_MS = 45_000;
 
-type Staff = { id: number; name: string; timedIn: boolean };
+type Staff = { id: number; name: string; timedIn: boolean; hasCode?: boolean };
 type Role = { code: string; name: string; group: string; shiftHours: number };
 type Verified = { name: string; action: "in" | "out"; scheduledStart: string | null; openRole: string | null; roles: Role[] };
 type Done = { action: "in" | "out"; name: string; at: string; roleName: string; scheduledStart?: string | null; lateMinutes?: number; shiftHours?: number; workedMinutes?: number; overMinutes?: number };
@@ -73,6 +73,7 @@ function Kiosk({ onUnpaired }: { onUnpaired: () => void }) {
   const [staff, setStaff] = useState<Staff[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [screen, setScreen] = useState<Screen>({ at: "names" });
+  const [noCode, setNoCode] = useState<string | null>(null);
   const idle = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const fail = useCallback(
@@ -108,6 +109,7 @@ function Kiosk({ onUnpaired }: { onUnpaired: () => void }) {
   // Back to the names when nobody touches the screen for a while (and soon after "done").
   const home = useCallback(() => {
     setScreen({ at: "names" });
+    setNoCode(null);
     loadStaff();
   }, [loadStaff]);
   useEffect(() => {
@@ -170,13 +172,22 @@ function Kiosk({ onUnpaired }: { onUnpaired: () => void }) {
             <p className="kc-sub">Then enter your code to time in or out.</p>
             {loadError && <p className="kc-err">{loadError}</p>}
             {!staff && !loadError && <p className="kc-sub">Loading…</p>}
-            {staff?.length === 0 && <p className="kc-sub">No one is set up yet. An admin adds staff and their codes in GGC Books › Time › Staff.</p>}
+            {staff?.length === 0 && <p className="kc-sub">No one is set up yet. Staff come from the People list in GGC Books; an admin sets their codes in Time clock › Staff.</p>}
+            {noCode && (
+              <p className="kc-err" role="alert">
+                {noCode}, you don't have a code yet. Ask the admin team to set your 4-digit code in GGC Books, then try again.
+              </p>
+            )}
             <div className="kc-grid">
               {staff?.map((s) => (
-                <button key={s.id} className="kc-tile" onClick={() => setScreen({ at: "code", who: s, code: "" })}>
+                <button
+                  key={s.id}
+                  className={s.hasCode === false ? "kc-tile nocode" : "kc-tile"}
+                  onClick={() => (s.hasCode === false ? setNoCode(s.name) : (setNoCode(null), setScreen({ at: "code", who: s, code: "" })))}
+                >
                   <span className="kc-av">{initials(s.name)}</span>
                   <span className="kc-nm">{s.name}</span>
-                  <span className={s.timedIn ? "kc-st in" : "kc-st"}>{s.timedIn ? "● Timed in" : " "}</span>
+                  <span className={s.timedIn ? "kc-st in" : "kc-st"}>{s.timedIn ? "● Timed in" : s.hasCode === false ? "No code yet" : "\u00a0"}</span>
                 </button>
               ))}
             </div>

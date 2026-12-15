@@ -7,7 +7,7 @@ import { toCents } from "../../shared/money";
 import { getParties } from "../airtable";
 import { buildPayroll } from "../payroll";
 import { serviceClient } from "../supabase";
-import { hashPin, isPhotoPath, isPin, loadRoles, loadShifts, newDeviceToken, type EmployeeRow } from "../timeclock";
+import { hashPin, isPhotoPath, isPin, loadRoles, loadShifts, newDeviceToken, syncStaff, type EmployeeRow } from "../timeclock";
 
 // The admin team's side of the time clock: staff and codes, the weekly schedule, the time log
 // (fix roles and times, approve overtime), payroll for each pay period, and the tablets.
@@ -57,6 +57,7 @@ time.patch("/roles/:code", async (c) => {
 
 time.get("/employees", async (c) => {
   const db = serviceClient(c.env);
+  await syncStaff(c.env, db, true);
   const { data, error } = await db.from("employees").select("*").order("full_name");
   dbError(error);
   const rows = (data ?? []) as EmployeeRow[];
@@ -195,6 +196,7 @@ time.delete("/employees/:id/login", async (c) => {
 // ---------- Schedule ----------
 
 time.get("/schedule", async (c) => {
+  await syncStaff(c.env, serviceClient(c.env));
   const week = mondayOf(isDate(c.req.query("week")) ? c.req.query("week")! : manilaDate(Date.now()));
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(week, i));
   const db = serviceClient(c.env);

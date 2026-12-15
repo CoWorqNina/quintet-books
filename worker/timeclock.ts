@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { calcDay, manilaInstant, rolesFor, STALE_SHIFT_HOURS, type JobRole, type ShiftRow } from "../shared/timeclock";
+import { calcDay, manilaInstant, planStaffSync, rolesFor, STALE_SHIFT_HOURS, type JobRole, type ShiftRow } from "../shared/timeclock";
+import { getParties } from "./airtable";
+import type { Env } from "./env";
 import { badRequest, dbError } from "./db";
 
 // ---- Codes and tablet passes ----
@@ -161,4 +163,39 @@ export async function openShift(db: SupabaseClient, employeeId: number): Promise
   dbError(error);
   const p = (data?.[0] as PunchRow | undefined) ?? null;
   return p && !isStale(p) ? p : null;
+}
+
+// ---- Staff follow the People list ----
+
+let lastSync = 0;
+
+/**
+ * Brings the time clock's staff in step with the Employees in the People list (see
+ * planStaffSync). Runs at most once a minute per Worker; pass force after a change.
+ */
+export async function syncStaff(env: Env, db: SupabaseClient, force = false) {
+  if (!force && Date.now() - lastSync < 60_000) return;
+  lastSync = Date.now();
+  // Never in the way of timing in: if the People list can't be read, keep the staff as they are.
+  try {
+    await applyStaffSync(env, db);
+  } catch (e) {
+    console.error("Staff sync with the People list failed", e);
+  }
+}
+
+async function applyStaffSync(env: Env, db: SupabaseClient) {
+  const [people, { data, error }] = await Promise.all([getParties(env), db.from("employees").select("id, full_name, party_id, active")]);
+  dbError(error);
+  const plan = planStaffSync(
+    people.filter((p) => p.type === "Employee"),
+    (data ?? []) as { id: number; full_name: string; party_id: string | null; active: boolean }[],
+  );
+  if (plan.add.length) {
+    const { error: e } = await db.from("employees").upsert(plan.add.map((p) => ({ full_name: p.name, party_id: p.partyId, status: "Regular" })), { onConflict: "party_id", ignoreDuplicates: true });
+    dbError(e);
+  }
+  for (const l of plan.link) dbError((await db.from("employees").update({ party_id: l.partyId, full_name: l.name }).eq("id", l.id).is("party_id", null)).error);
+  for (const r of plan.rename) dbError((await db.from("employees").update({ full_name: r.name }).eq("id", r.id)).error);
+  if (plan.deactivate.length) dbError((await db.from("employees").update({ active: false }).in("id", plan.deactivate)).error);
 }

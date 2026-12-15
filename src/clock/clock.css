@@ -63,3 +63,4 @@
 .kc-setup label { display: block; font-weight: 600; font-size: 14px; margin-top: 14px; }
 .kc-setup input { display: block; width: 100%; margin-top: 6px; font-size: 16px; padding: 10px 12px; border: 1px solid var(--kc-ink); border-radius: 10px; }
 .kc-setup .kc-big { margin-top: 20px; background: var(--kc-ink); color: var(--kc-yel); font-size: 20px; }
+.kc-tile.nocode { opacity: 0.55; border-style: dashed; }

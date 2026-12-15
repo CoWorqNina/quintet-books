@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcDay, manilaDate, manilaInstant, manilaTime, mondayOf, parseShiftTime, periodOf, planDeductions, rolesFor, summarize, type JobRole } from "./timeclock";
+import { calcDay, manilaDate, manilaInstant, manilaTime, mondayOf, parseShiftTime, periodOf, planDeductions, planStaffSync, rolesFor, summarize, type JobRole } from "./timeclock";
 
 const at = (hhmm: string, date = "2026-12-14") => manilaInstant(date, hhmm);
 const cook = { dayRate: 600, shiftHours: 10, scheduledStart: at("07:00"), otApprovedHours: 0 };
@@ -119,5 +119,38 @@ describe("planDeductions with a fixed cash advance per payday", () => {
   it("still stops at the pay, and a chosen amount wins", () => {
     expect(planDeductions([bal("1242", 3000)], new Map(), 30000, 50000)[0].amountCents).toBe(30000);
     expect(planDeductions([bal("1242", 3000)], new Map([["Store|1242", 100000]]), 500000, 50000)[0].amountCents).toBe(100000);
+  });
+});
+
+describe("planStaffSync", () => {
+  const people = [
+    { id: "recA", name: "Ana Cruz", active: true },
+    { id: "recB", name: "Ben Reyes", active: true },
+    { id: "recC", name: "Carla Santos", active: true },
+    { id: "recD", name: "Dino Lim", active: false },
+  ];
+  it("adds everyone missing, links records added by name, renames, and deactivates the inactive", () => {
+    const staff = [
+      { id: 1, full_name: "Ana C.", party_id: "recA", active: true },
+      { id: 2, full_name: "ben  reyes", party_id: null, active: true },
+      { id: 3, full_name: "Dino Lim", party_id: "recD", active: true },
+      { id: 4, full_name: "Gone Person", party_id: "recGone", active: true },
+      { id: 5, full_name: "Walk-in Helper", party_id: null, active: true },
+    ];
+    expect(planStaffSync(people, staff)).toEqual({
+      add: [{ partyId: "recC", name: "Carla Santos" }],
+      link: [{ id: 2, partyId: "recB", name: "Ben Reyes" }],
+      rename: [{ id: 1, name: "Ana Cruz" }],
+      deactivate: [3, 4],
+    });
+  });
+  it("does nothing when already in step, and never re-adds someone deactivated here", () => {
+    const staff = [
+      { id: 1, full_name: "Ana Cruz", party_id: "recA", active: false },
+      { id: 2, full_name: "Ben Reyes", party_id: "recB", active: true },
+      { id: 3, full_name: "Carla Santos", party_id: "recC", active: true },
+      { id: 4, full_name: "Dino Lim", party_id: "recD", active: false },
+    ];
+    expect(planStaffSync(people, staff)).toEqual({ add: [], link: [], rename: [], deactivate: [] });
   });
 });

@@ -828,14 +828,11 @@ function Staff() {
   const roles = useRoles();
   const restricted = roles.filter((r) => r.restricted);
   const [message, setMessage] = useState<string | null>(null);
-  const [pick, setPick] = useState("");
   const [name, setName] = useState("");
   const [status, setStatus] = useState<"Regular" | "Probationary">("Regular");
   const [showInactive, setShowInactive] = useState(false);
-  const [busy, setBusy] = useState(false);
 
   const linked = new Set((data ?? []).map((e) => e.partyId).filter(Boolean));
-  const unlinked = people.filter((p) => !linked.has(p.id));
   const personName = (id: string | null) => people.find((p) => p.id === id)?.name;
 
   async function call(path: string, method: string, body: object | null, done: string) {
@@ -850,27 +847,8 @@ function Staff() {
   }
   async function add(e: FormEvent) {
     e.preventDefault();
-    if (!pick) return;
-    if (pick === "new") await call("/time/employees", "POST", { fullName: name, status }, `${name} added. Set their 4-digit code so they can use the tablet.`);
-    else await call("/time/employees", "POST", { partyId: pick, status }, `${personName(pick)} added. Set their 4-digit code so they can use the tablet.`);
-    setPick("");
+    await call("/time/employees", "POST", { fullName: name, status }, `${name} added. Link them to the People list once they're added there, and set their 4-digit code.`);
     setName("");
-  }
-  async function addEveryone() {
-    if (!confirm(`Add ${unlinked.length} employee${unlinked.length > 1 ? "s" : ""} from the People list to the time clock, as Regular?`)) return;
-    setBusy(true);
-    setMessage(null);
-    const failed: string[] = [];
-    for (const p of unlinked) {
-      try {
-        await api("/time/employees", { method: "POST", body: JSON.stringify({ partyId: p.id, status: "Regular" }) });
-      } catch {
-        failed.push(p.name);
-      }
-    }
-    setBusy(false);
-    setMessage(failed.length ? `Couldn't add: ${failed.join(", ")}.` : "Added. Mark anyone probationary, then set each person's 4-digit code.");
-    reload();
   }
   function setPin(emp: TimeEmployee) {
     const pin = prompt(`4-digit code for ${emp.fullName} (the one they picked):`);
@@ -891,33 +869,21 @@ function Staff() {
   return (
     <>
       <form className="row-actions" onSubmit={add}>
-        <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Employee to add" required>
-          <option value="">Add someone from the People list…</option>
-          {unlinked.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-          <option value="new">Someone not in the People list yet…</option>
-        </select>
-        {pick === "new" && <input placeholder="Employee's full name" value={name} onChange={(e) => setName(e.target.value)} required aria-label="Employee's full name" />}
+        <input placeholder="Someone not in the People list yet" value={name} onChange={(e) => setName(e.target.value)} required aria-label="Name of someone not in the People list" />
         <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status">
           <option>Regular</option>
           <option>Probationary</option>
         </select>
-        <button type="submit">Add employee</button>
-        {unlinked.length > 0 && (
-          <button type="button" className="secondary" onClick={addEveryone} disabled={busy}>
-            {busy ? "Adding…" : `Add all ${unlinked.length} from the People list`}
-          </button>
-        )}
+        <button type="submit" className="secondary">
+          Add
+        </button>
         <span className="spacer" />
         <label className="inline-check">
           <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Show inactive
         </label>
       </form>
       <p className="muted small">
-        Each person is linked to their Employee record in the People list, the same one used for staff food charges (#6), cash advances (#26) and shortages, so payroll can deduct what they owe. Someone not in the People list yet can be added here and linked once they are.
+        Everyone in the People list with type Employee is here automatically, under the same name, and goes inactive here when they're made inactive there. That record is also where their staff food charges (#6), cash advances (#26) and shortages are, so payroll can deduct what they owe. To add someone new, add them to the People list (People › Add, type Employee); the box above is only for someone who can't be added there yet. Then set their 4-digit code so their name works on the tablet.
       </p>
       <p className="muted small">Probationary staff see only the trainee roles on the tablet; switch them to Regular when they pass. Codes are never shown, only replaced. The employee login is separate from the tablet code: it's for seeing their own time and pay.</p>
       {error && <p className="error">{error}</p>}
@@ -944,7 +910,7 @@ function Staff() {
                 </td>
                 <td>
                   <select value={e.partyId ?? ""} onChange={(x) => link(e, x.target.value)} aria-label={`${e.fullName} in the People list`} className={e.partyId ? undefined : "warn"}>
-                    <option value="">Not linked</option>
+                    {!e.partyId && <option value="">Not linked</option>}
                     {e.partyId && !people.some((p) => p.id === e.partyId) && <option value={e.partyId}>(inactive in the People list)</option>}
                     {people
                       .filter((p) => p.id === e.partyId || !linked.has(p.id))

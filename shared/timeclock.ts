@@ -313,3 +313,48 @@ export interface PayrollSummary {
   /** People who owe food charges, advances or shortages but aren't linked to anyone on the time clock. */
   notOnClock: { name: string; cents: number }[];
 }
+
+// ---- Staff follow the People list ----
+
+export interface StaffSyncPlan {
+  /** Employees in the People list with no time clock record yet. */
+  add: { partyId: string; name: string }[];
+  /** Time clock records added by name before, now matched to their People list record. */
+  link: { id: number; partyId: string; name: string }[];
+  /** Renamed in the People list. */
+  rename: { id: number; name: string }[];
+  /** Made inactive (or removed) in the People list. */
+  deactivate: number[];
+}
+
+const sameName = (a: string, b: string) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * Keeps the time clock's staff the same as the Employees in the People list: everyone active there
+ * is on the time clock (matched by name to a record added by hand, if any), names follow the list,
+ * and people made inactive there go inactive here. Records not linked to anyone stay as they are.
+ */
+export function planStaffSync(
+  people: { id: string; name: string; active: boolean }[],
+  staff: { id: number; full_name: string; party_id: string | null; active: boolean }[],
+): StaffSyncPlan {
+  const plan: StaffSyncPlan = { add: [], link: [], rename: [], deactivate: [] };
+  const byParty = new Map(staff.filter((s) => s.party_id).map((s) => [s.party_id!, s]));
+  const unlinked = staff.filter((s) => !s.party_id);
+  const person = new Map(people.map((p) => [p.id, p]));
+  for (const p of people) {
+    if (!p.active) continue;
+    const mine = byParty.get(p.id);
+    if (mine) {
+      if (mine.full_name !== p.name) plan.rename.push({ id: mine.id, name: p.name });
+      continue;
+    }
+    const i = unlinked.findIndex((s) => sameName(s.full_name, p.name));
+    if (i >= 0) {
+      plan.link.push({ id: unlinked[i].id, partyId: p.id, name: p.name });
+      unlinked.splice(i, 1);
+    } else plan.add.push({ partyId: p.id, name: p.name });
+  }
+  for (const s of staff) if (s.party_id && s.active && !person.get(s.party_id)?.active) plan.deactivate.push(s.id);
+  return plan;
+}
