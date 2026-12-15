@@ -223,3 +223,10 @@ tr.from-books td:first-child { padding-left: 1.5rem; }
 tr.detail .narrow-left { max-width: 52rem; }
 .due-link { color: inherit; text-decoration: underline dotted; font: inherit; }
 .due-edit input[type="date"] { padding: 0.2rem 0.3rem; font-size: 0.85rem; max-width: 9.5rem; }
+/* Expenses page */
+table.expenses td { vertical-align: top; }
+table.expenses tr.first td { border-top: 1px solid var(--line); }
+table.expenses tr:not(.first) td { border-top: 0; }
+table.expenses tr.dup td { background: #fff6ec; }
+table.expenses tr.dup-note td { background: #fde9d6; color: #8a3b00; font-size: 0.85rem; padding: 0.35rem 0.6rem; border-top: 2px solid #f0b37a; }
+table.expenses .badge { margin-right: 0.25rem; }

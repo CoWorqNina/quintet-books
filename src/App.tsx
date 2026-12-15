@@ -25,6 +25,7 @@ import NewEntry, { CorrectEntry, EditEntry } from "./pages/NewEntry";
 import Registers from "./pages/Registers";
 import Statements from "./pages/Statements";
 import Users from "./pages/Users";
+import Expenses from "./pages/Expenses";
 import Time from "./pages/Time";
 import MyTime from "./pages/MyTime";
 import Parties from "./pages/Parties";
@@ -128,6 +129,7 @@ export default function App() {
           {canApprove && <NavLink to="/approvals">Approvals</NavLink>}
           <NavLink to="/journal">Journal</NavLink>
           {canView && <NavLink to="/cash">Cash Register</NavLink>}
+          {seesSubLedgers && <NavLink to="/expenses">Expenses</NavLink>}
           {seesSubLedgers && <NavLink to="/payables">Payables</NavLink>}
           {canRequestPayment && <NavLink to="/payment-requests">Payment requests</NavLink>}
           {canView && <NavLink to="/report">Report</NavLink>}
@@ -169,6 +171,7 @@ export default function App() {
           {isBooks && <Route path="/registers" element={<Registers user={user} />} />}
           {canView && <Route path="/ledger/*" element={<Ledger />} />}
           {!canView && seesSubLedgers && <Route path="/ledger/*" element={<Ledger subOnly />} />}
+          {seesSubLedgers && <Route path="/expenses" element={<Expenses />} />}
           {seesSubLedgers && <Route path="/payables" element={<Payables forms={myForms} canReschedule={myForms.includes(45)} canSetUp={user.role === "Owner"} canRequest={canRequestPayment} canSetDue={setsDueDates(user.role)} />} />}
           {canRequestPayment && <Route path="/payment-requests" element={<PaymentRequests isOwner={isOwner} />} />}
           {canView && <Route path="/cash" element={<CashReceivables />} />}
