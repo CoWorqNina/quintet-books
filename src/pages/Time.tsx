@@ -50,7 +50,7 @@ export default function Time({ user }: { user: AppUser }) {
         <NavLink to="/time/rates">Roles and rates</NavLink>
       </nav>
       <Routes>
-        <Route index element={<TimeLog canEdit={manages} canApproveOt={user.role === "Owner" || user.role === "Supervisor"} />} />
+        <Route index element={<TimeLog canEdit={manages} canDelete={user.role === "Owner"} canApproveOt={user.role === "Owner" || user.role === "Supervisor"} />} />
         <Route path="schedule" element={<Schedule canEdit={manages} />} />
         <Route path="payroll" element={<Payroll canRecord={user.role === "Owner" || user.role === "Accountant"} canEdit={manages} />} />
         {manages && <Route path="staff" element={<Staff />} />}
@@ -98,13 +98,15 @@ async function openPhoto(path: string) {
 
 // ---------- Time log ----------
 
-function TimeLog({ canEdit, canApproveOt }: { canEdit: boolean; canApproveOt: boolean }) {
+function TimeLog({ canEdit, canDelete, canApproveOt }: { canEdit: boolean; canDelete: boolean; canApproveOt: boolean }) {
   const [date, setDate] = useState(today());
   const { data, error, reload } = useLoad<{ date: string; rows: ShiftRow[]; missing: string[] }>(`/time/log?date=${date}`);
   const roles = useRoles();
   const [message, setMessage] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  useEffect(() => setPicked(new Set()), [date]);
 
   async function patch(id: number, body: object, done?: string) {
     setMessage(null);
@@ -117,10 +119,22 @@ function TimeLog({ canEdit, canApproveOt }: { canEdit: boolean; canApproveOt: bo
       setMessage(e instanceof Error ? e.message : "Could not save");
     }
   }
-  async function remove(r: ShiftRow) {
-    if (!confirm(`Delete ${r.employeeName}'s shift on ${fmtDay(r.workDate)}? Use this only for a time-in made by mistake.`)) return;
-    await api(`/time/punches/${r.id}`, { method: "DELETE" }).catch((e) => setMessage(e.message));
+  async function remove(rows: ShiftRow[]) {
+    if (!rows.length) return;
+    const what = rows.length === 1 ? `${rows[0].employeeName}'s shift on ${fmtDay(rows[0].workDate)} (in ${fmtTime(rows[0].timeIn)})` : `these ${rows.length} shifts`;
+    if (!confirm(`Delete ${what}? ${rows.length === 1 ? "It's" : "They're"} removed from the time log and payroll. This can't be undone, but the audit log keeps a copy.`)) return;
+    setMessage(null);
+    try {
+      const res = await api<{ deleted: number; payrollRecordedFor: string[] }>("/time/punches/delete", { method: "POST", body: JSON.stringify({ ids: rows.map((r) => r.id) }) });
+      setMessage(
+        `${res.deleted === 1 ? "Shift" : `${res.deleted} shifts`} deleted.` +
+          (res.payrollRecordedFor.length ? ` The payroll for the period ending ${res.payrollRecordedFor.map((d) => fmtDay(d)).join(", ")} was already recorded, and the recorded payroll entry doesn't change by itself. If the pay should change, it needs a correcting entry.` : ""),
+      );
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Could not delete");
+    }
     setEditing(null);
+    setPicked(new Set());
     reload();
   }
 
@@ -140,6 +154,11 @@ function TimeLog({ canEdit, canApproveOt }: { canEdit: boolean; canApproveOt: bo
           </button>
         )}
         <span className="spacer" />
+        {canDelete && picked.size > 0 && (
+          <button className="secondary small" onClick={() => remove((data?.rows ?? []).filter((r) => picked.has(r.id)))}>
+            Delete {picked.size} selected
+          </button>
+        )}
         {canEdit && (
           <button className="small" onClick={() => setAdding(!adding)}>
             Add a shift
@@ -157,6 +176,16 @@ function TimeLog({ canEdit, canApproveOt }: { canEdit: boolean; canApproveOt: bo
           <table className="timelog">
             <thead>
               <tr>
+                {canDelete && (
+                  <th>
+                    <input
+                      type="checkbox"
+                      aria-label="Select all shifts"
+                      checked={!!data.rows.length && picked.size === data.rows.length}
+                      onChange={(e) => setPicked(new Set(e.target.checked ? data.rows.map((r) => r.id) : []))}
+                    />
+                  </th>
+                )}
                 <th>Name</th>
                 <th>Role</th>
                 <th>Charged to</th>
@@ -169,12 +198,27 @@ function TimeLog({ canEdit, canApproveOt }: { canEdit: boolean; canApproveOt: bo
                 <th>OT approved</th>
                 <th className="num">Pay</th>
                 <th>Photos</th>
-                {canEdit && <th />}
+                {(canEdit || canDelete) && <th />}
               </tr>
             </thead>
             <tbody>
               {data.rows.map((r) => (
                 <tr key={r.id} className={r.stale ? "stale" : undefined}>
+                  {canDelete && (
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${r.employeeName}'s shift`}
+                        checked={picked.has(r.id)}
+                        onChange={(e) => {
+                          const next = new Set(picked);
+                          if (e.target.checked) next.add(r.id);
+                          else next.delete(r.id);
+                          setPicked(next);
+                        }}
+                      />
+                    </td>
+                  )}
                   <td>
                     <strong>{r.employeeName}</strong>
                   </td>
@@ -185,7 +229,7 @@ function TimeLog({ canEdit, canApproveOt }: { canEdit: boolean; canApproveOt: bo
                   </td>
                   <td>{r.scheduledStart ? `${formatShiftTime(r.scheduledStart)} · ${r.shiftHours}h` : <span className="badge warn">Not scheduled</span>}</td>
                   {editing === r.id ? (
-                    <EditTimes r={r} onSave={(b) => patch(r.id, b, "Times saved.")} onCancel={() => setEditing(null)} onDelete={() => remove(r)} />
+                    <EditTimes r={r} onSave={(b) => patch(r.id, b, "Times saved.")} onCancel={() => setEditing(null)} />
                   ) : (
                     <>
                       <td>{fmtTime(r.timeIn)}</td>
@@ -220,12 +264,28 @@ function TimeLog({ canEdit, canApproveOt }: { canEdit: boolean; canApproveOt: bo
                       </button>
                     )}
                   </td>
-                  {canEdit && <td>{editing !== r.id && <button className="link" onClick={() => setEditing(r.id)}>Edit times</button>}</td>}
+                  {(canEdit || canDelete) && (
+                    <td>
+                      {canEdit && editing !== r.id && (
+                        <button className="link" onClick={() => setEditing(r.id)}>
+                          Edit times
+                        </button>
+                      )}
+                      {canDelete && (
+                        <>
+                          {canEdit && editing !== r.id && " · "}
+                          <button className="link danger" onClick={() => remove([r])}>
+                            Delete
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
               {!data.rows.length && (
                 <tr>
-                  <td colSpan={13} className="muted">
+                  <td colSpan={13 + (canDelete ? 1 : 0)} className="muted">
                     Nobody timed in on this day.
                   </td>
                 </tr>
@@ -268,7 +328,7 @@ function OtInput({ value, max, onSave }: { value: number; max: number; onSave: (
   );
 }
 
-function EditTimes({ r, onSave, onCancel, onDelete }: { r: ShiftRow; onSave: (b: { timeIn: string; timeOut: string | null }) => void; onCancel: () => void; onDelete: () => void }) {
+function EditTimes({ r, onSave, onCancel }: { r: ShiftRow; onSave: (b: { timeIn: string; timeOut: string | null }) => void; onCancel: () => void }) {
   const [tin, setTin] = useState(toLocalInput(r.timeIn));
   const [tout, setTout] = useState(r.timeOut ? toLocalInput(r.timeOut) : "");
   return (
@@ -281,9 +341,6 @@ function EditTimes({ r, onSave, onCancel, onDelete }: { r: ShiftRow; onSave: (b:
         </button>
         <button className="link" onClick={onCancel}>
           Cancel
-        </button>
-        <button className="link danger" onClick={onDelete}>
-          Delete shift
         </button>
       </div>
     </td>

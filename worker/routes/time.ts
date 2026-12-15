@@ -317,14 +317,27 @@ time.patch("/punches/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-time.delete("/punches/:id", async (c) => {
+// Owners delete shifts: a time-in made by mistake, a duplicate, a test. Logged in the audit trail
+// with the whole row. If the pay period's payroll is already recorded, the answer says so, since
+// the booked payroll no longer matches the time log.
+time.post("/punches/delete", async (c) => {
   const user = c.get("user");
-  const id = Number(c.req.param("id"));
+  if (user.role !== "Owner") forbidden("Only an Owner deletes shifts.");
+  const { ids } = await c.req.json<{ ids?: unknown }>();
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every((i) => Number.isInteger(i) && i > 0)) badRequest("Choose the shifts to delete.");
   const db = serviceClient(c.env);
-  const { data, error } = await db.from("time_punches").delete().eq("id", id).select("*");
+  const { data, error } = await db.from("time_punches").delete().in("id", ids as number[]).select("*");
   dbError(error);
-  if (data?.length) await audit(db, user, "Delete shift", "time_punch", id, data[0]);
-  return c.json({ ok: true });
+  const rows = data ?? [];
+  for (const r of rows) await audit(db, user, "Delete shift", "time_punch", r.id, r);
+  const periodEnds = [...new Set(rows.map((r) => periodOf(String(r.work_date)).to))];
+  let recorded: string[] = [];
+  if (periodEnds.length) {
+    const { data: paid, error: pErr } = await db.from("entries").select("entry_date").eq("transaction_type", 22).eq("status", "Approved").in("entry_date", periodEnds);
+    dbError(pErr);
+    recorded = [...new Set((paid ?? []).map((e) => String(e.entry_date)))];
+  }
+  return c.json({ deleted: rows.length, payrollRecordedFor: recorded });
 });
 
 // Short-lived link to a time-in / time-out photo.
